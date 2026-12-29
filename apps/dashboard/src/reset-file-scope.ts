@@ -27,5 +27,9 @@ export function resetUnavailable(error:unknown){
 }
 
 export function validOfflineSession(token:string,current:string|null,expires:number|undefined,now=Date.now()){
-  return token===current&&typeof expires==='number'&&Number.isSafeInteger(expires)&&expires>now;
+  return token===current&&validOfflineExpiry(expires,now);
+}
+
+export function validOfflineExpiry(expires:unknown,now=Date.now()):expires is number{
+  return typeof expires==='number'&&Number.isSafeInteger(expires)&&expires>now;
 }

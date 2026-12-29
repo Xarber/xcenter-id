@@ -1,7 +1,9 @@
 import {initialSessionView,nextSessionView} from './session-view';
 import {sessionProbe} from './session-probe';
 import {recoverSessionOutbox} from './session-outbox';
-import {validOfflineSession} from './reset-file-scope';
+import {resetUnavailable,validOfflineSession} from './reset-file-scope';
+import {portraitSource,savedAccount} from './saved-account';
+import SavedAccountPortrait from './SavedAccountPortrait';
 import {flush} from './pending-uploads';
 import {syncMailboxDrafts} from './pending-mail';
 import {flushReminders} from './pending-reminders';
@@ -133,6 +135,8 @@ function NativeAccount() {
     return ()=>subscription.remove();
   },[sidebarOpen]);
   const [switching,setSwitching]=useState(false);
+  const [switchError,setSwitchError]=useState('');
+  useEffect(()=>{if(!switching)setSwitchError('');},[switching]);
   const [deleteName,setDeleteName]=useState<string|null>(null);
   const [stored,setStored]=useState<StoredAccount[]>([]);
   const storedRef=useRef<StoredAccount[]>([]);
@@ -577,7 +581,8 @@ function NativeAccount() {
       if(savedOwner)await clearNativeDownloads(savedOwner,value).catch(()=>{});
       invalidateShareUploadSession();
 
-      if(select)await remember(value,storedRef.current);
+      const inactive=storedRef.current.map(item=>item.token===value?{...item,sessionExpiresAt:0}:item);
+      if(select||activeRef.current===value)await remember(value,inactive);
       closeSidebar();setSidebarOpen(false);setSwitching(false);
       setToken(value);setAccount(null);setLocked(true);setEmailLock(!!result.emailLocked);return;
     }
@@ -680,29 +685,28 @@ function NativeAccount() {
     run();const timer=setInterval(run,60000);
     return ()=>{live=false;clearInterval(timer);};
   },[token,account?.id,offline,locked]);
-  async function openOffline(value:string){
+  async function openOffline(value:string,preloaded?:Awaited<ReturnType<typeof savedAccount>>){
     if(activeRef.current!==value)return;
     const generation=++cacheGeneration.current;
-    const owner=await activeOfflineOwner(value);
-    const tracks=owner?await nativeOfflineTracks(owner,value).catch(()=>[]):[];
     const entry=storedRef.current.find(item=>item.token===value);
-    const expires=entry?.sessionExpiresAt;
-    const valid=!!expires&&expires>Date.now();
-    const cached=valid&&entry?await readNativeDashboardRead(entry.id,value,'me').catch(()=>null):null;
+    const cached=entry?preloaded??await savedAccount(entry,readNativeDashboardRead):null;
+    const expires=cached?.expires??entry?.sessionExpiresAt;
+    const valid=entry&&validOfflineSession(value,activeRef.current,expires);
+    const tracks=valid?await nativeOfflineTracks(entry.id,value).catch(()=>[]):[];
     if(activeRef.current!==value||generation!==cacheGeneration.current)return;
     if(!validOfflineSession(value,activeRef.current,expires)){
       setNativeOfflineSession(undefined,true);
       setAccount(null);setToken(null);setOffline({token:value,tracks:[]});
       return;
     }
-    setNativeOfflineSession(valid&&entry?{token:value,owner:entry.id,expires}:undefined,true);
-    if(valid&&entry&&cached?.account?.id===entry.id){
+    setNativeOfflineSession(entry&&expires?{token:value,owner:entry.id,expires}:undefined,true);
+    if(entry&&cached?.account.id===entry.id){
       setToken(value);
       setAccount(cached.account);
     }
 
     setOffline({
-      token:value,owner:valid?entry?.id:undefined,expires,
+      token:value,owner:entry?.id,expires,
       tracks:tracks.filter(track=>track.owner===entry?.id&&track.leaseExpiresAt>Date.now())
     });
   }
@@ -711,23 +715,22 @@ function NativeAccount() {
       setStoredAccounts(saved.entries);activeRef.current=saved.active;
       if(!saved.active){invalidateShareUploadSession();return;}
       const entry=saved.entries.find(item=>item.token===saved.active);
-      if(entry?.sessionExpiresAt&&entry.sessionExpiresAt>Date.now()){
-        const cached=await readNativeDashboardRead(entry.id,saved.active,'me').catch(()=>null);
-        if(cached?.account?.id===entry.id&&activeRef.current===saved.active){
-          await openOffline(saved.active);
-          setRefreshing(true);
-          setLoading(false);
-        }
+      const cached=entry?await savedAccount(entry,readNativeDashboardRead):null;
+      if(cached&&activeRef.current===saved.active){
+        await openOffline(saved.active,cached);
+        setRefreshing(true);
+        setLoading(false);
       }
       const network=await getNetworkStateAsync().catch(()=>null);
+      if(activeRef.current!==saved.active)return;
       if(network?.isConnected===false||network?.isInternetReachable===false){
-        await openOffline(saved.active);
+        if(!cached)await openOffline(saved.active);
         return;
       }
       try{await load(saved.active);}
       catch(error){
         if(error instanceof AccountRequestError&&![502,503,504].includes(error.status))throw error;
-        if(activeRef.current===saved.active)await openOffline(saved.active);
+        if(!cached&&activeRef.current===saved.active)await openOffline(saved.active);
       }
     }).catch(()=>setError(accountMessage('naRestoreFailed','Could not restore your session. Sign in to try again.')))
       .finally(()=>{setRefreshing(false);setLoading(false);});
@@ -778,18 +781,57 @@ function NativeAccount() {
     },60000);
     return ()=>{live=false;controller?.abort();clearInterval(timer);setRefreshing(false);};
   },[offline?.token,pending,loading,locked]);
+  function finishAccountSelection(){
+    closeSidebar();setSwitching(false);resetNavigation();developerPanel.hide();setSampleMode(false);
+  }
   async function useSession(value:string){
     await load(value,true);
-    closeSidebar();setSwitching(false);resetNavigation();developerPanel.hide();setSampleMode(false);
+    finishAccountSelection();
+  }
+  async function switchSavedAccount(entry:StoredAccount){
+    const active=activeRef.current;
+    const entries=storedRef.current;
+    const unavailable=accountMessage('naSwitchOffline','Reconnect to open this account.');
+    const saved=await savedAccount(entry,readNativeDashboardRead);
+    if(!saved)throw Error(unavailable);
+    const tracks=await nativeOfflineTracks(entry.id,entry.token).catch(()=>[]);
+    if(active!==activeRef.current||entries!==storedRef.current||!entries.includes(entry)||saved.expires<=Date.now())
+      throw Error(unavailable);
+    // Keep the older of the two deadlines even if the device restarts before
+    // the next online session check. Never transfer an outbox between owners.
+    const next=entries.map(item=>item===entry?{...item,sessionExpiresAt:saved.expires}:item);
+    await remember(entry.token,next);
+    if(!validOfflineSession(entry.token,activeRef.current,saved.expires)){
+      setNativeOfflineSession(undefined,true);
+      setAccount(null);setToken(null);setOffline({token:entry.token,tracks:[]});
+      return;
+    }
+    const session={token:entry.token,owner:entry.id,expires:saved.expires};
+    setNativeOfflineSession(session,true);
+    setOffline({...session,tracks:tracks.filter(track=>track.owner===entry.id&&track.leaseExpiresAt>Date.now())});
+    setToken(entry.token);setAccount(saved.account);setLocked(false);setEmailLock(false);
+    finishAccountSelection();
   }
   async function selectAccount(value:string){
     if(pending)return;
     const saved=storedRef.current.find(item=>item.token===value);
-    if(saved?.username&&saved.sessionExpiresAt!==undefined&&saved.sessionExpiresAt<=Date.now())
+    if(!offline&&saved?.username&&saved.sessionExpiresAt!==undefined&&saved.sessionExpiresAt<=Date.now())
       return signIn(false,true,false,saved.username);
-    setPending(true);setError('');
-    try{await useSession(value);}
-    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('naSwitchFailed','Could not switch accounts.'));}
+    const report=switching?setSwitchError:setError;
+    setPending(true);report('');
+    try{
+      if(offline&&saved)await switchSavedAccount(saved);
+      else try{await useSession(value);}
+      catch(error){
+        if(!saved||!resetUnavailable(error))throw error;
+        await switchSavedAccount(saved);
+      }
+    }
+    catch(error){
+      if(error instanceof AccountRequestError&&(error.status===401||error.status===403)){
+        report(accountMessage('naExpiredSignIn','This sign-in expired. Sign in again.'));
+      }else report(error instanceof Error?localizedProblem(error.message):accountMessage('naSwitchFailed','Could not switch accounts.'));
+    }
     finally{setPending(false);}
   }
   async function signIn(signUp=false,adding=false,qr=false,username?:string){
@@ -836,18 +878,20 @@ function NativeAccount() {
   }
   function accountRows(entries:StoredAccount[]){
     return <View style={{gap:8}}>
-      {entries.map(entry=><Pressable key={entry.id} accessibilityRole="button"
+      {entries.map(entry=><Pressable key={entry.id} accessibilityRole="button" disabled={pending}
         accessibilityLabel={entry.username?entry.name+', @'+entry.username:entry.name} onPress={()=>void selectAccount(entry.token)}
-        style={{minHeight:48,flexDirection:'row',alignItems:'center',gap:10}}>
-        {entry.hasPicture?<Image source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+entry.token,'X-AuthNJS-Native':'account-manager'}}}
-          style={{width:36,height:36,borderRadius:18}}/>:<Ionicons name="person-circle-outline" size={36} color={colors.accent}/>}
-        <View style={{flex:1}}><Text style={{fontWeight:'700',color:colors.ink}}>{entry.name}</Text>
-          {!!entry.username&&<Text style={{color:colors.muted}}>@{entry.username}</Text>}</View>
+        style={({pressed})=>({minHeight:48,flexDirection:'row',alignItems:'center',gap:10,opacity:pressed ? .65 : 1})}>
+        <SavedAccountPortrait entry={entry} color={colors.accent}/>
+        <View style={{flex:1,minWidth:0}}><Text numberOfLines={1} style={{fontWeight:'700',color:colors.ink}}>{entry.name}</Text>
+          {!!entry.username&&<Text numberOfLines={1} style={{color:colors.muted}}>@{entry.username}</Text>}</View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted}/>
       </Pressable>)}
-      {stored.length<3&&action(accountMessage('uiAddAnotherAccount',"Add another account"),'add-outline',()=>void signIn(false,true))}
+      {stored.length<3&&!(switching&&switchError&&offline)&&(!offline?action(accountMessage('uiAddAnotherAccount',"Add another account"),'add-outline',()=>void signIn(false,true)):
+        <Text style={{color:colors.muted}}>{accountMessage('naAddOffline','Reconnect to add another account.')}</Text>)}
     </View>;
   }
+  const activePortrait=account?.profile?.hasPicture&&token
+    ?portraitSource(account.profile.avatar,accountHost,token,!!offline):undefined;
   const signedOut=!loading&&!locked&&(!token||!account);
   const compactEntry=windowHeight<600||fontScale>1.3;
   const editingLandscape=useCompactEditor(Platform.OS==='ios'&&!signedOut&&windowHeight<520&&
@@ -1143,19 +1187,22 @@ function NativeAccount() {
     }
     drawerBackgroundColor={colors.panel} overlayColor="#0007"
     onDrawerOpen={()=>setSidebarOpen(true)} onDrawerClose={()=>{setSidebarOpen(false);setSwitching(false);}}
-    renderNavigationView={()=> <SafeAreaView style={styles.sidebar} onAccessibilityEscape={closeSidebar}
+    renderNavigationView={()=> <SafeAreaView edges={['top','left','bottom']} style={styles.sidebar} onAccessibilityEscape={closeSidebar}
       accessibilityViewIsModal={sidebarOpen}>
       <View style={styles.sidebarContent}>
-        <ScrollView>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityLabel={navigationLabel(page[0],page[1])} accessibilityState={{selected:tab[0]===page[0]}}
+        <ScrollView style={{flex:1}}>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityLabel={navigationLabel(page[0],page[1])} accessibilityState={{selected:tab[0]===page[0]}}
           onPress={()=>{setTab(page);closeSidebar();setSampleMode(false);}}
           style={{minHeight:48,flexDirection:'row',gap:12,alignItems:'center',paddingHorizontal:12,borderRadius:10,backgroundColor:tab[0]===page[0]?colors.soft:colors.panel}}>
           <Ionicons accessible={false} name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink,flex:1,paddingVertical:8}}>{navigationLabel(page[0],page[1])}</Text>
         </Pressable>)}</ScrollView>
-        {switching&&<View style={[styles.card,{backgroundColor:colors.soft}]}>{accountRows(stored.filter(entry=>entry.token!==token))}</View>}
+        {switching&&<ScrollView style={{flexGrow:0,flexShrink:0,maxHeight:'52%',borderRadius:20,marginVertical:8,backgroundColor:colors.soft}} contentContainerStyle={styles.card}>
+          {accountRows(stored.filter(entry=>entry.token!==token))}
+          {!!switchError&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{switchError}</Text>}
+        </ScrollView>}
         <View style={{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:colors.line}}>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:switching}} onPress={()=>setSwitching(!switching)}
             style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
-            {account.profile?.hasPicture?<Image source={{uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
+            {activePortrait?<Image source={activePortrait}
               style={{width:30,height:30,borderRadius:15}}/>:<Ionicons accessible={false} name="person-circle-outline" size={30} color={colors.accent}/>}
             <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??accountMessage('uiAccountLabel','Account')}</Text>
           </Pressable>

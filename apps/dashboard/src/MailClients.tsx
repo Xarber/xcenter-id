@@ -1,13 +1,15 @@
 import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
+import {portraitSource} from './saved-account';
 import NativeActionButton from './NativeActionButton';
 import {useDialog} from './dialog-model';
 import CopyButton from './CopyButton';
 import {hostedDavClientSettings,mailClientSettings} from './mail-client-settings';
 import {useEffect,useState} from 'react';import {Image,Pressable,Text,TextInput,View} from 'react-native';import {accountHost,nativeReauthenticate,nativeRequest} from './native-account';
-export default function MailClients({token,colors,username}:{username?:string;token:string;colors:{ink:string;muted:string;accent:string;soft:string}}){
+export default function MailClients({token,colors,username,avatar,offline}:{username?:string;avatar?:string;offline?:boolean;token:string;colors:{ink:string;muted:string;accent:string;soft:string}}){
   const showDialog=useDialog();
  const [clients,setClients]=useState<{id:string;label:string}[]>([]),[label,setLabel]=useState(''),[secret,setSecret]=useState(''),[editing,setEditing]=useState(false),[status,setStatus]=useState('');
  const [profile,setProfile]=useState<{name:string;username:string;hasPicture:boolean}|null>(null);
+ const portrait=profile?.hasPicture?portraitSource(avatar,accountHost,token,offline):undefined;
  const load=()=>nativeRequest('mail/clients',token).then(r=>{setClients(r.clients);setProfile(r.profile);});useEffect(()=>{void load().catch(e=>setStatus(localizedProblem(e.message)));},[token]);
  async function act(body:object){try{if(!(await nativeRequest('session/access',token)).confirmed)await nativeReauthenticate(token);const result=await nativeRequest('mail/clients',token,body);if(result.password)setSecret(result.password);setEditing(false);setLabel('');await load();}catch(e){setStatus(e instanceof Error?localizedProblem(e.message):accountMessage('uiCouldNotUpdateInternetAccounts',"Could not update Internet Accounts."));}}
  const button=(text:string,press:()=>void)=><NativeActionButton label={text} onPress={press} colors={colors}/>;
@@ -19,8 +21,8 @@ export default function MailClients({token,colors,username}:{username?:string;to
    {button(accountMessage('uiHideCredential',"Hide credential"),()=>setSecret(''))}</View>}
  {clients.map(client=><View key={client.id} style={{gap:6}}><Text style={{color:colors.ink}}>{client.label}</Text>{button(accountMessage('uiRevokeClient',"Revoke client"),()=>showDialog(formatAccountMessage('uiRevokeDevicePassword',{name:client.label}),accountMessage('uiDevicePasswordLoss','The device will lose access to mail, calendars and contacts with this password.'),[{text:accountMessage('cancel','Cancel'),style:'cancel'},{text:accountMessage('uiRevokeAction','Revoke'),style:'destructive',onPress:()=>void act({action:'revoke',id:client.id})}]))}</View>)}
  <Text accessibilityRole="header" style={{color:colors.ink,fontWeight:'700'}}>{accountMessage('uiMailConnectionSettings',"Mail connection settings")}</Text>
- {profile&&<View style={{flexDirection:'row',alignItems:'center',gap:10}}>{profile.hasPicture&&<Image accessible={false}
-   source={{uri:accountHost+'/account/avatar',headers:{'X-AuthNJS-Native':'account-manager',Authorization:'Bearer '+token}}}
+ {profile&&<View style={{flexDirection:'row',alignItems:'center',gap:10}}>{portrait&&<Image accessible={false}
+   source={portrait}
    style={{width:36,height:36,borderRadius:18}}/>}<Text style={{color:colors.ink,fontWeight:'700'}}>{profile.name}</Text></View>}
  {mailClientSettings(profile?.username??username).map(([label,value])=><View key={label} style={{padding:10,borderRadius:8,backgroundColor:colors.soft}}>
    <Text style={{color:colors.muted}}>{label}</Text><Text selectable style={{color:colors.ink}}>{value}</Text>

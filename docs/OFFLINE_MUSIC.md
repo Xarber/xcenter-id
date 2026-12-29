@@ -114,3 +114,9 @@ Use the same account-scoped encrypted journal and revision checks as directory c
 Before requesting file bytes the web dashboard tests Blob support once per database connection. The probe is synthetic and disappears within the same transaction. On a browser that rejects Blob storage, **Keep downloaded** can store the same encrypted blocks in an ArrayBuffer for files up to 8 MiB. Larger files need a regular window. This fallback does not change the transfer limit in browsers with Blob support. Closing a private session can erase its temporary storage.
 
 File contents, metadata and rendered previews still require the account key and a valid lease. A local storage timeout or cancellation settles the progress indicator. A failed replacement leaves the old committed copy intact. The app never falls back to an unencrypted file or asks for secure folder contents. The timeout covers storage work separately from the transfer. Browser or OS stalls that suspend JavaScript entirely can also suspend client timers.
+
+### Switching saved accounts without a connection
+
+The mobile sidebar can open another saved profile without contacting the server. The choice needs an unexpired device session and the matching encrypted account snapshot. The shorter lifetime wins, including after closing and reopening the app. A remembered display name alone cannot open a dashboard. A fresh server refusal still takes precedence. Adding another account, refreshing a sign-in or opening a secure folder requires a connection.
+
+Switching changes the active account and resets its navigation. Downloads and pending changes stay with the original owner. The picker can display a small JPEG from an eligible snapshot. Missing or expired pictures use the profile symbol. A failed offline switch keeps the current account open and shows a reconnect hint in the picker.

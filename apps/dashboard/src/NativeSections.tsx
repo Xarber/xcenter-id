@@ -59,6 +59,7 @@ import DeviceSignIn,{NativeDeviceReview} from './DeviceSignIn';
 import LinkedAppPermissions from './LinkedAppPermissions';
 import TrustBadges from './TrustBadges';
 import MailClients from './MailClients';
+import {portraitSource} from './saved-account';
 import AppIcon from './AppIcon';
 import PublicProfile from './PublicProfile';
 import IncomingEmail from './IncomingEmail';
@@ -162,6 +163,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const openAdminStorage=(id:string)=>openDetail?.({kind:'app-storage',id,admin:true});
   const [supportSubject,setSupportSubject]=useState('');
   const [supportText,setSupportText]=useState('');
+  const portrait=(section==='dashboard'||section==='profile')&&account.profile?.hasPicture
+    ?portraitSource(account.profile.avatar,accountHost,token,!!offline):undefined;
   const [heroPhotoFailed,setHeroPhotoFailed]=useState(false);
   const [adminAuthorized,setAdminAuthorized]=useState(false);
   const [newUsername,setNewUsername]=useState('');
@@ -702,7 +705,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       openCollection={detail.kind==='app-storage'?undefined:collection=>openDetail?.({kind:'service-collection',id,admin,collection})}/>;
   }
   switch(section) {
-    case 'mail-clients':content=<MailClients token={token} colors={colors} username={account.profile?.username}/>;break;
+    case 'mail-clients':content=<MailClients token={token} colors={colors} username={account.profile?.username} avatar={account.profile?.avatar} offline={!!offline}/>;break;
     case 'items':return <TrackedItems offline={!!offline} accountHost={accountHost} request={api} colors={colors}/>;
     case 'dashboard': {
       const shortcutIcons = {
@@ -724,9 +727,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               <Ionicons name="arrow-forward" size={16} color="#233887" accessible={false}/>
             </Pressable>
           </View>
-          {account.profile?.hasPicture&&!heroPhotoFailed?<Image style={styles.heroAvatar} accessibilityLabel={accountMessage('nfProfilePhoto','Profile photo')} onError={()=>setHeroPhotoFailed(true)} source={{
-            uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},
-          }}/>:<View style={styles.heroAvatar}><Ionicons accessible={false} name="person-outline" size={30} color="#3144a5"/></View>}
+          {portrait&&!heroPhotoFailed?<Image style={styles.heroAvatar} accessibilityLabel={accountMessage('nfProfilePhoto','Profile photo')} onError={()=>setHeroPhotoFailed(true)}
+            source={portrait}/>:<View style={styles.heroAvatar}><Ionicons accessible={false} name="person-outline" size={30} color="#3144a5"/></View>}
         </View>
         <TrackedItems compact openItems={()=>navigate("items")} offline={!!offline} accountHost={accountHost} request={api} colors={colors}/>
         <View style={styles.shortcutGrid}>
@@ -750,11 +752,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
     case 'profile':
       content=<>{paragraph(account.profile?'@'+account.profile.username:accountMessage('nfCompleteProfile','Complete your profile to finish creating your account.'))}
         <TrustBadges verified={account.verified} admin={account.admin} color={colors.ink}/>
-        {(!detail||editingProfile)&&(editingProfile?<>{(picture||(picture===undefined&&account.profile?.hasPicture))&&<Image accessibilityLabel={accountMessage('nfProfilePhoto','Profile photo')} style={styles.avatar}
-          source={picture?{uri:'data:image/jpeg;base64,'+picture}:{
-            uri:accountHost+'/account/avatar',
-            headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'},cache:'reload',
-          }}/>}
+        {(!detail||editingProfile)&&(editingProfile?<>{(picture||(picture===undefined&&portrait))&&<Image accessibilityLabel={accountMessage('nfProfilePhoto','Profile photo')} style={styles.avatar}
+          source={picture?{uri:'data:image/jpeg;base64,'+picture}:portrait}/>}
         <View style={styles.actions}>
           {button(accountMessage('nfChoosePhoto','Choose profile photo'),chooseProfilePhoto)}
           {(picture||(picture===undefined&&account.profile?.hasPicture))&&button(accountMessage('nfRemovePhoto','Remove photo'),()=>setPicture(null))}
@@ -763,7 +762,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {field(accountMessage('nfSurname','Surname'),surname,setSurname,{maxLength:64,autoComplete:'family-name'})}
         {<BirthdayPicker value={birthday} onChange={setBirthday} ink={colors.ink} accent={colors.accent}/>}
         {button(accountMessage('nfSaveProfile','Save profile'),()=>run(async()=>{await mutate('profile',{givenName,surname,birthday,picture});if(detail)closeDetail?.();},accountMessage('nfProfileSaved','Profile saved.')))}
-        </>:<>{account.profile?.hasPicture&&<Image accessibilityLabel={accountMessage('nfProfilePhoto','Profile photo')} style={styles.avatar} source={{uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}/>} {paragraph([account.profile?.givenName,account.profile?.surname].filter(Boolean).join(' '))}{paragraph(accountMessage('nfAgeGroup','Age group: {value}').replace('{value}',account.profile?.ageRange??accountMessage('nfNotSet','Not set')))}{paragraph(account.profile?.birthday?new Date(account.profile.birthday+'T12:00:00Z').toLocaleDateString(accountLocale(),{timeZone:'UTC'}):accountMessage('nfBirthdayNotSet','Birthday not set'))}{button(accountMessage('nfEditProfile','Edit profile'),()=>openDetail?.({kind:'profile-edit'}))}</>)}
+        </>:<>{portrait&&<Image accessibilityLabel={accountMessage('nfProfilePhoto','Profile photo')} style={styles.avatar} source={portrait}/>} {paragraph([account.profile?.givenName,account.profile?.surname].filter(Boolean).join(' '))}{paragraph(accountMessage('nfAgeGroup','Age group: {value}').replace('{value}',account.profile?.ageRange??accountMessage('nfNotSet','Not set')))}{paragraph(account.profile?.birthday?new Date(account.profile.birthday+'T12:00:00Z').toLocaleDateString(accountLocale(),{timeZone:'UTC'}):accountMessage('nfBirthdayNotSet','Birthday not set'))}{button(accountMessage('nfEditProfile','Edit profile'),()=>openDetail?.({kind:'profile-edit'}))}</>)}
         {!detail&&account.profile&&button(accountMessage('nfChangeUsername','Change username'),()=>openDetail?.({kind:'profile-username'}))}
         {account.profile&&detail?.kind==='profile-username'&&<>
           <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('nfUsernameChange','Username change')}</Text>
