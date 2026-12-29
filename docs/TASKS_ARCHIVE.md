@@ -10124,3 +10124,7 @@ The user asked for a group account in the signed-out Account Overview before any
 An unlinked suggestion says **Link app**. An already linked app offers **Use this account** and applies the verified product session without a popup, browser, sheet or redirect. Account switching remains explicit. Failed or changed grants require a separate user action. The user approved the visual treatment and received the revised action screenshots before push.
 
 Implemented in provider `be403a8` and SDK `669888c`. [Verification](reports/preview-74-2026-12-28.md#returning-to-a-linked-app) includes actual issuer, Node, Chrome and platform checks. Deployment and verification of two installed, signed sibling apps are distinct gates. The developer retains control of live group membership.
+
+### AUTHN-384 · Resume queue, capacity and interface work · 29 December 2026
+
+The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db7. The public revision was rechecked at intake. The current assignment resumes prior open work, measured performance improvements and interface refinements. Weekly threshold waived by the user for this assignment. A separate five-hour meter was unavailable. Preserve the SSD-only native toolchain constraint, per-account consent and outstanding device evidence. Start with AUTHN-178/348 stored metadata, then older offline and client acceptance issues, translations, summaries, interface and load tests. Record results here and in the active queue.
