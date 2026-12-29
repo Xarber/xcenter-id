@@ -1,5 +1,5 @@
 import {identityOrigin} from './service-domains.ts';
-import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -33,11 +33,22 @@ export class AccountRequestError extends Error {
 const messages=messageCacheQueue();
 const portraits=messageCacheQueue();
 const directory=directoryCache();
+export function previewNativeDashboardRead(token:string,path:string,paint:(data:unknown)=>void){
+  const session=accountCache;
+  let active=true;
+  if(!offlineMode&&session?.token===token&&session.expires>Date.now()&&canCacheDashboardRead(path)){
+    void import('./native-offline-music').then(async cache=>{
+      const saved=await cache.readNativeDashboardRead(session.owner,token,path);
+      if(active&&session===accountCache&&session.expires>Date.now()&&saved!=null)paint(saved);
+    }).catch(()=>{});
+  }
+  return ()=>{active=false;};
+}
+
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
   const directorySave=directory(path,method);
-  const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
+  const cacheRead=cacheDashboardResponse(path,method);
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection());

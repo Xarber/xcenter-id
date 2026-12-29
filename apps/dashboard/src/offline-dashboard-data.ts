@@ -1,7 +1,9 @@
 import {accountMessage} from './account-locale.ts';
 import {mailQuery} from './offline-mail-index.ts';
+import {isPublicIcon} from './public-artwork.ts';
+const replaceableSections=['calendar','reminders','contacts','file-container-preferences','sign-in-groups'];
 const readableSections=new Set([
-  'me','file-container-preferences','activity','support','tracked-items','calendar','reminders','contacts','devices','connected-apps','apps','data-grants','friends','friends/records',
+  ...replaceableSections,'me','activity','support','tracked-items','devices','connected-apps','apps','data-grants','friends','friends/records',
   'files/shared','profile/visibility','username-change','mail/clients','mail/aliases','dav-accounts'
 ]);
 
@@ -13,7 +15,34 @@ export function canCacheDashboardRead(path:string){
   return mailQuery(path)?.q==='';
 }
 
+export function cacheDashboardResponse(path:string,method:string){
+  return method==='POST'?replaceableSections.includes(path):
+    (method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path);
+}
+
+// Account preferences are a display projection. Never retain app IDs, consent
+// proofs, developer drafts or any material usable for a sign-in exchange.
+export function accountGroupSnapshot(result:unknown){
+  const {owner,groups}=(result??{}) as {owner?:string;groups?:unknown[]};
+  if(typeof owner!=='string'||!owner||!Array.isArray(groups))return null;
+  const rows=[];
+  for(const group of groups){
+    const {id,name,developer,enabled,apps}=(group??{}) as Record<string,unknown>;
+    if(typeof id!=='string'||!/^[a-f0-9-]{36}$/.test(id)||typeof name!=='string'||
+      typeof developer!=='string'||typeof enabled!=='boolean'||!Array.isArray(apps)||apps.length>30)return null;
+    const members=[];
+    for(const entry of apps){
+      const {name,iconUrl}=(entry??{}) as Record<string,unknown>;
+      if(typeof name!=='string')return null;
+      members.push({name,iconUrl:isPublicIcon(iconUrl)?iconUrl:null});
+    }
+    rows.push({id,name,developer,enabled,apps:members});
+  }
+  return {owner,groups:rows};
+}
+
 export function sanitizeDashboardRead(path:string,result:unknown){
+  if(path==='sign-in-groups')return accountGroupSnapshot(result);
   if(path==='calendar'||path==='reminders'||path==='contacts'){
     const {items}=(result??{}) as {items?:unknown[]};
     return Array.isArray(items)?{items}:null;
@@ -87,7 +116,7 @@ export function deletedMessageViews(path:string,method:string,payload:unknown,st
 // Each projection owns a separate queue. Replacing a snapshot invalidates
 // reads started before it and waits for writes already in the storage bridge.
 export function directoryCache(){
-  const pages=new Map(['calendar','reminders','contacts'].map(path=>[path,messageCacheQueue()]));
+  const pages=new Map(replaceableSections.map(path=>[path,messageCacheQueue()]));
   return (path:string,method:string)=>{
     const queue=pages.get(path);
     if(!queue)return;

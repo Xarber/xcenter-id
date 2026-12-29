@@ -289,9 +289,17 @@ test('hosted account choices are browser, grant, account and group bound',async 
   const opt=(id,enabled,requestOrigin=origin)=>send('/account/sign-in-groups',JSON.stringify({id,enabled}),
     {'content-type':'application/json','x-authnjs-request':'account-consent',origin:requestOrigin});
   const stale=await start(stats);
+  const selectedGroups=JSON.parse((await send('/account/sign-in-groups')).body);
+  assert.equal(selectedGroups.owner,'sam');
+  assert.equal(selectedGroups.groups.find(g=>g.id===y.id).enabled,true);
+  assert.equal((await send('/account/sign-in-groups',JSON.stringify({id:y.id,enabled:false,owner:'alex'}),
+    {'content-type':'application/json','x-authnjs-request':'account-consent',origin})).status,403);
+  assert.equal(accounts.signInGroups.enabled('sam',y.id),true);
   assert.equal((await opt(x.id,false)).status,404);
   assert.equal((await opt(y.id,false,'https://other.example.test')).status,403);
-  assert.equal((await opt(y.id,false)).status,200);
+  const disabled=await opt(y.id,false);
+  assert.equal(disabled.status,200);
+  assert.deepEqual(JSON.parse(disabled.body),{owner:'sam',groups:selectedGroups.groups.map(g=>g.id===y.id?{...g,enabled:false}:g)});
   assert.equal((await use(stale)).status,400);
   assert.doesNotMatch((await start(stats)).body,/Are you @/);
   assert.match((await start(vr)).body,/Are you @alex/);

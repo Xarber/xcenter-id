@@ -36,7 +36,7 @@ export async function groupSettings({req,res,accounts,registry,developer,readJso
   const active=accounts.current(req);
   if(!active)return answer(401,{error:'Sign in first.'});
   const owner=active.owner;
-  const snapshot=()=>developer?registry.signInGroups.portal(owner):{groups:linkedGroups(registry,accounts,owner)};
+  const snapshot=()=>developer?registry.signInGroups.portal(owner):{owner,groups:linkedGroups(registry,accounts,owner)};
   if(req.method==='GET')return answer(200,snapshot());
   if(req.method!=='POST'||!accounts.allowsMutation(req)||
       req.headers['x-authnjs-request']!==(developer?'developer-portal':'account-consent'))
@@ -48,10 +48,18 @@ export async function groupSettings({req,res,accounts,registry,developer,readJso
     const value=registry.signInGroups.change(owner,input);
     return value?answer(200,value):answer(409,{error:'Check the group name and available apps. Reload if group membership changed.'});
   }
-  if(typeof input?.enabled!=='boolean'||!snapshot().groups.some(g=>g.id===input.id))
+  // A tab can outlive a session change in another tab. Older clients omit
+  // owner, but new clients explicitly bind the action to the account on screen.
+  if(input?.owner!==undefined&&input.owner!==owner)
+    return answer(403,{error:'The signed-in account changed.'});
+  if(typeof input?.enabled!=='boolean'||typeof input.id!=='string')
     return answer(404,{error:'Sign-in group unavailable.'});
+  const result=snapshot();
+  const target=result.groups.find(group=>group.id===input.id);
+  if(!target)return answer(404,{error:'Sign-in group unavailable.'});
   accounts.signInGroups.set(owner,input.id,input.enabled);
-  return answer(200,snapshot());
+  target.enabled=accounts.signInGroups.enabled(owner,input.id);
+  return answer(200,result);
 }
 
 export async function rememberedAccount({accounts,registry,req,client,validSource}){

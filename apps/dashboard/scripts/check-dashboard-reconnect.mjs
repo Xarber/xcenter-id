@@ -6,7 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
@@ -34,15 +34,32 @@ async function exercise(){
   const draftId=crypto.randomUUID();
   const book={calendar:[{id:'one.ics',title:'Dinner',start:date,tag:'"event"'}],contacts:[]};
   const changes=[];
+  const iconUrl='/public/app-icons/'+folder+'?v=1234567890abcdef';
+  const group={id:folder,name:'Sample group',enabled:true,developer:'Studio',
+    apps:[{name:'Compass',iconUrl},{name:'Map',iconUrl:null}]};
+  let groupChanges=0;
   let online=!sessionStorage.getItem('cold'),blocked=0,probes=0;
   Object.defineProperty(navigator,'onLine',{get:()=>online});
   const transport=window.fetch.bind(window);
   window.fetch=async (url,options)=>{
     const target=new URL(url.url||url,location.origin);
+    if(target.pathname+target.search===iconUrl){
+      if(!online){blocked++;throw Error('offline artwork request');}
+      return new Response(await new Promise(resolve=>canvas.toBlob(resolve)),{headers:{'content-type':'image/png'}});
+    }
     if(!target.pathname.startsWith('/account/'))return transport(url,options);
     if(target.pathname==='/account/mail/send'){errors.push('Unexpected delivery attempt');throw Error('Delivery disabled');}
     if(!online){blocked++;throw Error('offline');}
     const path=target.pathname.slice(9);
+    if(path==='sign-in-groups'){
+      if(options.method==='POST'){
+        const change=JSON.parse(options.body);
+        if(change.owner!==owner||change.id!==group.id||change.enabled!==false||++groupChanges!==1)
+          throw Error('Incorrect group preference');
+        group.enabled=false;
+      }
+      return Response.json({owner,groups:[group]});
+    }
     if(path==='inbox/draft-sync'){
       const value=JSON.parse(options.body);drafts.push(value);
       if(options.method!=='POST'||value.owner!==owner||!value.operation||value.action!=='create'||value.text!=='Unsent text'||drafts.length>1){
@@ -109,7 +126,9 @@ async function exercise(){
   localStorage.setItem('authnjs.dashboard.lastRelease','99.0.0');
   const get=selector=>document.querySelector(selector);
   const wait=async(name,fn)=>{
-    for(let i=0;i<120;i++){
+    // On a cold development server the first bundle can take longer than a
+    // screen update. Retain tight bounds for every subsequent interaction.
+    for(let i=0;i<(name==='online grid'?375:120);i++){
       if(errors.length)throw Error(name+' '+errors.join(' '));
       const value=fn();
       if(value)return value;
@@ -170,6 +189,21 @@ async function exercise(){
       if(path==='/settings'){
         const preference=get('.xc-container-setting-copy')?.parentElement.querySelector('input');
         if(!preference?.checked||preference.disabled===online)throw Error('Incorrect container preference');
+        const groupToggle=()=>get('.xc-signin-groups input[role="switch"]');
+        const members=()=>document.querySelectorAll('.xc-sg-icons button');
+        const toggle=await wait('saved sign-in group',()=>groupToggle());
+        await wait('saved group artwork',()=>get('.xc-sg-icons img[src^="data:"]')?.naturalWidth===42);
+        if(toggle.checked!==online||toggle.disabled===online||members().length!==2)throw Error('Incorrect group selection state');
+        const left=members()[1].getBoundingClientRect().left;
+        const switchOffset=toggle.offsetTop;
+        members()[0].click();
+        await wait('member name',()=>get('.xc-sg-caption:not([hidden])')?.textContent==='Compass');
+        if(members()[1].getBoundingClientRect().left!==left||toggle.offsetTop!==switchOffset)
+          throw Error('Member icons or switch moved on selection');
+        if(online){
+          toggle.click();
+          await wait('sign-in preference saved',()=>groupChanges===1&&!groupToggle().checked&&!groupToggle().disabled);
+        }else if(groupChanges!==1||blocked)throw Error('Group change replayed or requested offline');
       }
       const body=get('.xc-main').innerText;
       if(/could not load|open this page while connected|something went wrong|unexpected error/i.test(body))throw Error(path+' '+body.slice(-440));
@@ -295,6 +329,10 @@ const server=createServer(async(req,res)=>{
     }
     const url=new URL(req.url,'http://127.0.0.1:8137');
     if(url.origin!=='http://127.0.0.1:8137')return res.writeHead(400).end();
+    if(url.pathname==='/assets/branding/xcenter-id-icon.svg'){
+      res.setHeader('content-type','image/svg+xml');
+      return res.end(await readFile(new URL('../public/assets/branding/xcenter-id-icon.svg',import.meta.url)));
+    }
     // The test injects a second script on reload. Test actual shell caching
     // separately with the unmodified signed export in capture-release-web.py.
     if(url.pathname==='/service-worker.js')return res.writeHead(404).end();
@@ -345,4 +383,4 @@ try{
   }
 }
 if(store&&browser.exitCode!==0)throw Error('Isolated WebKit session did not shut down cleanly');
-console.log(label+' passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox, sidebar navigation and offline calendar, contact, reminder and mail draft replay after restart.');
+console.log(label+' passed mounted dashboard bulk download, offline photo paging, cold start, reconnect, custom mailbox, saved sign-in groups and icons, sidebar navigation and offline calendar, contact, reminder and mail draft replay after restart.');

@@ -1,13 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import {Check,ChevronRight,Grid2X2,Link2,LockKeyhole,Plus,RefreshCw,Trash2,X} from 'lucide-react';
+import {useId,useState} from 'react';
+import {Check,ChevronRight,Grid2X2,Link2,LoaderCircle,LockKeyhole,Plus,RefreshCw,Trash2,X} from 'lucide-react';
 import {accountMessage as t} from './account-locale';
 import {useConfirmDialog} from './dialog-model';
-import {useSignInGroups,type GroupOptions} from './sign-in-groups';
-import {webOffline} from './web-account';
+import {useSignInGroups,type GroupIcon,type GroupOptions} from './sign-in-groups';
+import {api,previewDashboardReads,webOffline} from './web-account';
+import {useAppArtwork} from './use-app-artwork';
 
-export default function SignInGroups({developer,apps}:Pick<GroupOptions,'developer'|'apps'>){
+function MemberIcon({url}:{url?:string|null}){
+  const cached=useAppArtwork(url);
+  const [failed,setFailed]=useState<string>();
+  const src=cached??url;
+  return cached!==null&&src&&src!==failed?<img loading="lazy" decoding="async" alt="" src={src} onError={()=>setFailed(src)}/>:
+    <span className="xc-sg-icon"><Grid2X2 aria-hidden size={20}/></span>;
+}
+
+function Members({apps}:{apps:GroupIcon[]}){
+  const [selected,select]=useState<number|null>(null);
+  const caption=useId();
+  return <>
+    <div className="xc-sg-icons">{apps.map((app,index)=><button type="button" key={app.name+index}
+      aria-label={app.name} title={app.name} aria-expanded={selected===index} aria-controls={caption}
+      onClick={()=>select(index===selected?null:index)} onKeyDown={e=>{if(e.key==='Escape')select(null);}}>
+      <MemberIcon url={app.iconUrl}/>
+    </button>)}</div>
+    <small id={caption} className="xc-sg-caption" hidden={selected===null||!apps[selected]}>{selected!==null&&apps[selected]?.name}</small>
+  </>;
+}
+
+export default function SignInGroups({developer,apps,owner}:Pick<GroupOptions,'developer'|'apps'|'owner'>){
   const offline=webOffline();
-  const g=useSignInGroups({developer,offline,apps});
+  const g=useSignInGroups({developer,offline,apps,owner},
+    (data,signal)=>api('sign-in-groups',data,undefined,signal),
+    paint=>previewDashboardReads(['sign-in-groups'],([snapshot])=>paint(snapshot)));
   const confirm=useConfirmDialog();
   const draft=g.draft;
   const title=developer?t('sgPortal','Sign-in groups'):t('sgTitle','Shared sign-in');
@@ -15,7 +40,7 @@ export default function SignInGroups({developer,apps}:Pick<GroupOptions,'develop
     t('sgInfo','Remember your account across apps in a group. You still approve each app separately.');
   return <section className="xc-card xc-pad xc-signin-groups" aria-label={title} aria-busy={g.busy}>
     <div className="xc-portal-toolbar">
-      <h2><Link2 size={21} aria-hidden/>{title}</h2>
+      <h2><Link2 size={21} aria-hidden/>{title}{g.busy&&!offline&&<LoaderCircle className="xc-sg-loading" size={17} aria-hidden/>}</h2>
       {developer&&g.verified&&!draft&&<button type="button" className="xc-button xc-secondary" onClick={()=>g.start()}><Plus size={18}/>{t('sgNew','New group')}</button>}
     </div>
     <p>{offline?t('sgOffline','Connect to manage shared sign-in.'):g.verified===false?t('sgVerify','Verify your developer profile to create a group.'):help}</p>
@@ -25,11 +50,9 @@ export default function SignInGroups({developer,apps}:Pick<GroupOptions,'develop
         <div className="xc-sg-copy">
           {developer?<button type="button" className="xc-sg-open" onClick={()=>g.start(group)}>{group.name}<ChevronRight size={18}/></button>:<strong>{group.name}</strong>}
           {group.developer&&<small>{group.developer}</small>}
-          {icons.length?<div className="xc-sg-icons">{icons.map((app,index)=><details key={index}>
-            <summary aria-label={app.name}>{app.iconUrl?<img alt="" src={app.iconUrl}/>:<span className="xc-sg-icon"><Grid2X2 size={20}/></span>}<span className="xc-sg-caption">{app.name}</span></summary>
-          </details>)}</div>:<small>{t('sgNoMembers','No apps yet')}</small>}
+          {icons.length?<Members apps={icons}/>:<small>{t('sgNoMembers','No apps yet')}</small>}
         </div>
-        {!developer&&<input type="checkbox" role="switch" aria-label={group.name} checked={!!group.enabled} disabled={g.busy} onChange={event=>void g.change(group.id,event.currentTarget.checked)}/>}
+        {!developer&&<input type="checkbox" role="switch" aria-label={group.name} checked={!!group.enabled} disabled={g.readOnly} onChange={event=>void g.change(group.id,event.currentTarget.checked)}/>}
       </div>;
     })}
     {g.loaded&&!developer&&!g.groups.length&&<p>{t('sgNone','Groups appear here when you link a participating app.')}</p>}

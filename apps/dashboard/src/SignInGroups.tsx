@@ -5,7 +5,8 @@ import Animated,{FadeIn,ReduceMotion} from 'react-native-reanimated';
 import {Ionicons} from '@expo/vector-icons';
 import {accountMessage as t} from './account-locale';
 import {useConfirmDialog} from './dialog-model';
-import {accountHost,nativeOffline} from './native-account';
+import {accountHost,nativeOffline,nativeRequest,previewNativeDashboardRead} from './native-account';
+import {useAppArtwork} from './use-app-artwork';
 import NativeActionButton from './NativeActionButton';
 import type {DashboardTheme} from './native-surfaces';
 import {useSignInGroups,type GroupIcon,type GroupOptions} from './sign-in-groups';
@@ -21,10 +22,11 @@ const styles=StyleSheet.create({
 });
 
 function AppIcon({url,colors}:{url?:string|null;colors:Colors}){
-  const [failed,setFailed]=useState(false);
-  const uri=url?.startsWith('/public/app-icons/')?accountHost+url:url?.startsWith('data:image/png;base64,')?url:null;
-  if(!uri||failed)return <View style={[styles.icon,{backgroundColor:colors.soft}]}><Ionicons name="grid-outline" color={colors.accent} size={22}/></View>;
-  return <Image accessible={false} style={styles.icon} source={{uri}} onError={()=>setFailed(true)}/>;
+  const [failed,setFailed]=useState<string>();
+  const cached=useAppArtwork(url);
+  const uri=cached??(url?.startsWith('/public/app-icons/')?accountHost+url:url?.startsWith('data:image/png;base64,')?url:null);
+  if(cached===null||!uri||failed===uri)return <View style={[styles.icon,{backgroundColor:colors.soft}]}><Ionicons name="grid-outline" color={colors.accent} size={22}/></View>;
+  return <Image accessible={false} style={styles.icon} source={{uri}} onError={()=>setFailed(uri)}/>;
 }
 
 export function GroupIcons({apps,colors}:{apps:GroupIcon[];colors:Colors}){
@@ -37,9 +39,11 @@ export function GroupIcons({apps,colors}:{apps:GroupIcon[];colors:Colors}){
   </View>;
 }
 
-export default function SignInGroups({developer,token,apps,colors}:Pick<GroupOptions,'developer'|'apps'>&{token:string;colors:Colors}){
+export default function SignInGroups({developer,token,apps,colors,owner}:Pick<GroupOptions,'developer'|'apps'|'owner'>&{token:string;colors:Colors}){
   const offline=nativeOffline();
-  const g=useSignInGroups({developer,token,apps,offline,origin:accountHost});
+  const g=useSignInGroups({developer,token,apps,offline,owner,origin:accountHost},
+    (data,signal)=>nativeRequest('sign-in-groups',token,data,undefined,signal),
+    paint=>previewNativeDashboardRead(token,'sign-in-groups',paint));
   const confirm=useConfirmDialog();
   const draft=g.draft;
   const title=developer?t('sgPortal','Sign-in groups'):t('sgTitle','Shared sign-in');
@@ -63,7 +67,7 @@ export default function SignInGroups({developer,token,apps,colors}:Pick<GroupOpt
           <Text style={[bold,{flex:1}]}>{group.name}</Text><Ionicons name="chevron-forward" size={18} color={colors.muted}/>
         </Pressable>:<View style={styles.row}>
           <View style={{flex:1}}><Text style={bold}>{group.name}</Text>{!!group.developer&&<Text style={muted}>{group.developer}</Text>}</View>
-          <Switch accessibilityLabel={group.name} value={!!group.enabled} disabled={g.busy} onValueChange={value=>void g.change(group.id,value)}/>
+          <Switch accessibilityLabel={group.name} value={!!group.enabled} disabled={g.readOnly} onValueChange={value=>void g.change(group.id,value)}/>
         </View>}
         {icons.length?<GroupIcons apps={icons} colors={colors}/>:<Text style={muted}>{t('sgNoMembers','No apps yet')}</Text>}
       </View>;

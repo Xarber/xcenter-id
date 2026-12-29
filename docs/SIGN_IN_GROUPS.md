@@ -108,3 +108,11 @@ Use the SDK whenever possible. These internal fields support the component. They
 - **Threat model.** An app ID is public. A copied ID, group label, username or sibling reference cannot prove ownership of a different app. A registered web app can display the card within its own site. Protect its origin and server POST against cross-site writes. An approved native sibling can learn the suggested username, so disclose the group at consent and protect device storage. A compromised authorized product or an unlocked device remains a risk. No app can silently add scopes or grant itself administrative permissions.
 
 The implementation is in `overview-frame.mjs`, `overview-sign-in.mjs` and `overview-redemption.mjs`. See [the return-flow checks](reports/preview-74-2026-12-28.md#returning-to-a-linked-app).
+
+### Offline settings
+
+The dashboard can display the last group list seen by the current account while a fresh response is pending or the connection is unavailable. Switches stay disabled until a successful live read. The account manager never treats a saved setting as authorization for a sign-in. Developer drafts and group membership changes require connectivity.
+
+The account response includes `owner`. The current dashboard echoes that account on a change and the API rejects a mismatch before updating a preference, including a change of active account from another browser tab. Older clients without this field retain their existing contract. The provider still verifies the active session, allowed origin, request purpose and current group membership.
+
+The expiring dashboard cache accepts only the owner, group IDs and display names, enabled flags, developer display names and the members’ names and public icon paths. A separately managed, versioned public artwork cache shares pending requests. No hint, account choice, device proof, developer membership editor or grant is available through the saved settings. While offline, the display can lag a developer’s membership or access changes. Reconnection rechecks the list.
