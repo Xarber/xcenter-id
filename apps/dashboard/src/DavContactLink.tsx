@@ -18,7 +18,7 @@ export default function DavContactLink(props:Props){
   const [open,show]=useState(false);
   return <>
     <NativeActionButton label={t('clLink','Link to X-Center contact')} colors={props.colors}
-      icon="people-outline" onPress={()=>show(true)} style={{alignSelf:'center'}}/>
+      icon="people-outline" onPress={()=>show(true)} style={{alignSelf:'center',flexShrink:1}}/>
     {open&&<ContactSheet key={props.friend} {...props} close={()=>show(false)}/>}
   </>;
 }

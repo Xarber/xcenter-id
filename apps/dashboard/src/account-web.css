@@ -1664,8 +1664,8 @@ button.xc-now-playing:focus-visible {
 .xc-contact-content{display:grid;gap:12px;grid-template-columns:minmax(0,1fr);padding:16px 18px;overflow:auto;overscroll-behavior:contain}
 .xc-contact-sheet .xc-contact-content p{margin:0;color:var(--muted);font-size:.92rem;line-height:1.45;overflow-wrap:anywhere}
 .xc-contact-content .xc-actions{justify-content:space-between}
-.xc-contact-sheet .xc-contact-search{display:flex;align-items:center;gap:8px;padding-inline:12px;border:1px solid var(--line);border-radius:12px;color:var(--muted);background:var(--soft)}
-.xc-contact-sheet .xc-contact-search input{flex:1;min-width:0;padding:0;min-height:44px;border:0;background:transparent;font-size:1rem}
+.xc-stack .xc-contact-search{display:flex;flex-direction:row;align-items:center;gap:8px;padding-inline:12px;border:1px solid var(--line);border-radius:12px;color:var(--muted);background:var(--soft)}
+.xc-stack .xc-contact-search input{flex:1;min-width:0;padding:0;min-height:44px;border:0;background:transparent;font-size:1rem}
 .xc-contact-search:focus-within{outline:2px solid var(--blue);outline-offset:1px}
 .xc-contact-choice{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:48px;gap:10px;padding:10px 4px;overflow-wrap:anywhere;text-align:start;font:inherit;color:var(--ink);background:none;border:0;border-bottom:1px solid var(--line);cursor:pointer}
 .xc-contact-choice svg{flex:none}

@@ -116,4 +116,4 @@ Next run the configured quality workflow for the newer testing head or use an ex
 
 **AUTHN-178 / 384 · Implemented on testing.** [100,000-profile search](reports/queue-2026-12-29.md#large-administrator-searches) completed with concurrent device reads. Broad matches avoided nearly all profile openings. Display-name latency remains load-dependent.
 
-**AUTHN-342 / 354 / 363 / 384 · Implemented on testing.** [Friend linking](reports/queue-2026-12-29.md#private-friend-links) reached 2,000 contacts including retry and search in Chrome. Check both directions on the simulator when host load permits and retain physical-device and external DAV checks.
+**AUTHN-342 / 354 / 363 / 384 · Implemented on testing.** [Friend linking](reports/queue-2026-12-29.md#private-friend-links) in `1949cc9` reached 2,000 contacts including retry in Chrome. Both linking directions and offline friend search passed on the iOS simulator. Check the installed device and a separate DAV client.

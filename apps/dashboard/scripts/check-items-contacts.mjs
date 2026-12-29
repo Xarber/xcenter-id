@@ -20,6 +20,7 @@ async function exercise(){
   const bike='42345678-1234-4234-8234-123456789012';
   const here=[45.4642,9.19];
   const errors=[],log=[],steps=[];
+  let firstShares=true;
   window.addEventListener('error',event=>errors.push(String(event.error?.stack||event.message).slice(0,600)));
   window.addEventListener('unhandledrejection',event=>errors.push(String(event.reason?.stack||event.reason).slice(0,600)));
   const expires=Date.now()+180000;
@@ -75,7 +76,9 @@ async function exercise(){
       }
       return Response.json({ok:true});
     }
-    if(path==='friends')return Response.json({friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}],requests:[]});
+    if(path==='friends')return Response.json({friends:[{id:alice,username:'alice'},{id:bob,username:'bob'},
+      ...Array.from({length:198},(_,n)=>({id:'person-'+n,username:'sample.'+(n+3)}))],requests:[]});
+    if(path==='files/shared'&&firstShares){firstShares=false;return Response.json({error:'Unavailable'},{status:503});}
     const contact=/^friends\/([0-9a-f-]{36})\/contact-link(?:\/([0-9a-f-]{36}))?$/.exec(path);
     if(contact){
       const [,friend,book]=contact;
@@ -255,7 +258,16 @@ async function exercise(){
   get('.xc-side nav a[href="/friends"]').click();
   await wait('friends page',()=>location.pathname==='/friends'&&text().includes('@alice'));
   const linkButtons=()=>controls().filter(el=>label(el)==='Link to X-Center contact');
-  await wait('link buttons',()=>linkButtons().length===2);
+  await wait('link buttons',()=>linkButtons().length===25);
+  expect('first page bounds visible controls even if a different list fails',!!findControl('Try again')&&!text().includes('@sample.200'));
+  await press('Try again');
+  await wait('shares recovered',()=>!findControl('Try again')&&text().includes('No files have been shared with you.'));
+  await type('Search friends','@Sample.200');
+  await wait('last friend',()=>linkButtons().length===1&&text().includes('@sample.200'));
+  const search=main().querySelector('.xc-contact-search');
+  expect('friends filter searches every page with one inline search field',getComputedStyle(search).flexDirection==='row'&&search.scrollWidth<=search.clientWidth+1);
+  await type('Search friends','');
+  await wait('first friend page',()=>linkButtons().length===25);
   linkButtons()[0].click();
   await wait('contacts listed',()=>findControl('Ada Lovelace'));
   expect('only the first address book is read',log.some(r=>r.path.endsWith('/contact-link/'+personal))&&!log.some(r=>r.path.endsWith('/contact-link/'+work)));
@@ -272,7 +284,7 @@ async function exercise(){
   expect('unlink deletes the link',log.some(r=>r.method==='DELETE'&&r.path===`friends/${alice}/contact-link`));
   await press('Close contacts');
   emptyBook=true;
-  await wait('bob link',()=>linkButtons().length===2);
+  await wait('bob link',()=>linkButtons().length===25);
   linkButtons()[1].click();
   await wait('empty book message',()=>text().includes('No contacts available. Sync a contact through Internet Accounts first.'));
   expect('empty address book explains Internet Accounts',true);

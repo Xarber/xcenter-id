@@ -66,7 +66,9 @@ import NativeAdminUsers from './NativeAdminUsers';
 import NativeSupport from './NativeSupport';
 import type { SupportMessage, SupportRequest, UsernameRequest } from './support-model';
 import {accountMessage,accountLocale,formatAccountMessage,localizedProblem} from './account-locale';
-import { placeLabel, type Friend, type SharedFile, type FriendRecordIndex, type ShareablePlace } from './friends-model';
+import {useFriendList} from './use-friend-list';
+import {DirectorySearch} from './DirectoryToolbar';
+import {friendView,readFriendDirectory,placeLabel,type ShareablePlace} from './friends-model';
 import { Ionicons } from '@expo/vector-icons';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import BirthdayPicker from './BirthdayPicker';
@@ -145,6 +147,8 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
   </Modal>;
 }
 
+const emptyFriendView=friendView();
+
 export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,offline=false,openDetail,closeDetail }:NativeSectionsProps) {
   const showDialog=useDialog();
   const compactFiles=useWindowDimensions().width<650;
@@ -200,11 +204,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [openMail,setOpenMail]=useState<{id:string;message:MailDetail}|null>(null);
   const [inviteMode,setInviteMode]=useState<'create'|'accept'|null>(null);
   const [friendUsername,setFriendUsername]=useState('');
-  const [friendRequests,setFriendRequests]=useState<Friend[]>([]);
-  const [friends,setFriends]=useState<Friend[]>([]);
-  const [incoming,setIncoming]=useState<SharedFile[]>([]);
-  const [outgoing,setOutgoing]=useState<SharedFile[]>([]);
-  const [recordIndex,setRecordIndex]=useState<FriendRecordIndex>();
+  const [directory,showDirectory]=useState<ReturnType<typeof friendView>>();
+  const {friends,incoming,outgoing,requests:friendRequests,records:recordIndex}=directory??emptyFriendView;
+  const friendList=useFriendList(friends);
+  const incomingPage=useListPage(incoming.length),outgoingPage=useListPage(outgoing.length);
   const [places,setPlaces]=useState<ShareablePlace[]>([]);
   const publisher=detail?.kind==='friend-source'?detail.id:'';
   const [placeCursor,setPlaceCursor]=useState<string|null>(null);
@@ -489,15 +492,12 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       setPublished(registered.apps);
     }
     if(section==='files'||section==='storage')await refreshFiles();
-    if(section==='friends'){const people=await api('friends');setFriends(people.friends);setFriendRequests(people.requests??[]);}
     if(section==='friends'){
-      const [shares,index]=await Promise.all([api('files/shared'),api('friends/records')]);
-      setRecordIndex(index);
+      showDirectory(await readFriendDirectory(api));
       if(publisher){
         const page=await api('friends/records?source='+encodeURIComponent(publisher));
         setPlaces(page.records);setPlaceCursor(page.nextCursor);
       }
-      setIncoming(shares.incoming);setOutgoing(shares.outgoing);
     }
     if(section==='mail'&&account.canReceiveMail){
       const addresses=await api('mail/aliases');
@@ -535,8 +535,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         }else if(section==='friends'){
           const [people,shares,index]=await Promise.all([read('friends'),read('files/shared'),read('friends/records')]);
           if(!pending||!people||!shares||!index)return;
-          setFriends(people.friends);setFriendRequests(people.requests??[]);
-          setRecordIndex(index);setIncoming(shares.incoming);setOutgoing(shares.outgoing);
+          const cached=friendView(people,shares,index);
+          if(!cached.incomplete)showDirectory(cached);
         }
       };
       void restore().catch(()=>{});
@@ -1341,18 +1341,35 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       </>;
       break;
     }
-    case 'friends':
+    case 'friends': {
+      const requestDisabled=busy||offline||!friendUsername.trim();
+      const sendRequest=()=>{
+        if(requestDisabled)return;
+        run(async()=>{await api('friends/request',{username:friendUsername.trim()});setFriendUsername('');},accountMessage('frRequestSent','Request submitted.'));
+      };
       content=<>{!publisher&&<>
+        {!offline&&<>
         {paragraph(accountMessage('frInviteHelp','Create a one-time code and share it privately. It expires after 15 minutes.'))}
-        {button(accountMessage('frCreateInvite','Create invitation'),()=>{setInvite('');setInviteMode('create');run(async()=>setInvite((await api('friends/invite',{})).code));})}
-        {button(accountMessage('frEnterCode','Enter invitation code'),()=>setInviteMode('accept'))}
-        {field(accountMessage('frUsername','Friend’s username'),friendUsername,setFriendUsername,{maxLength:24,autoCapitalize:'none'})}
-        {button(accountMessage('frSendRequest','Send request'),()=>run(async()=>{await api('friends/request',{username:friendUsername});setFriendUsername('');},accountMessage('frRequestSent','Request submitted.')),busy||!friendUsername.trim())}
+        <View style={{flexDirection:'row',flexWrap:'wrap',gap:8}}>
+          <NativeActionButton colors={colors} label={accountMessage('frCreateInvite','Create invitation')} icon="link-outline"
+            style={styles.inviteAction} disabled={busy} onPress={()=>{setInvite('');setInviteMode('create');run(async()=>setInvite((await api('friends/invite',{})).code));}}/>
+          <NativeActionButton colors={colors} label={accountMessage('frEnterShort','Enter code')} icon="keypad-outline"
+            style={styles.inviteAction} disabled={busy} onPress={()=>setInviteMode('accept')}/>
+        </View>
+        <View style={{flexDirection:'row',alignItems:'flex-end',gap:8}}>
+          <View style={{flex:1}}>{field(accountMessage('frUsername','Friend’s username'),friendUsername,setFriendUsername,
+            {maxLength:24,autoCapitalize:'none',returnKeyType:'send',onSubmitEditing:sendRequest,editable:!busy})}</View>
+          <NativeActionButton colors={colors} iconOnly icon="send-outline" label={accountMessage('frSendRequest','Send request')}
+            style={{alignSelf:'flex-end',height:48,width:48,backgroundColor:colors.soft}} disabled={requestDisabled} onPress={sendRequest}/>
+        </View>
+        </>}
         {friendRequests.map(item=>row(item.id,'@'+item.username,accountMessage('nfFriendRequest','Friend request'),<View><TrustBadges verified={item.verified} admin={item.admin} color={colors.ink}/>
+          {!offline&&<>
           {button(accountMessage('frAccept','Accept'),()=>run(()=>mutate('friends/respond',{id:item.id,accept:true})))}
           {button(accountMessage('frDecline','Decline'),()=>run(()=>mutate('friends/respond',{id:item.id,accept:false})))}
+          </>}
         </View>))}
-        {active&&inviteMode&&<MailScreen colors={colors} close={()=>setInviteMode(null)}>
+        {!offline&&active&&inviteMode&&<MailScreen colors={colors} close={()=>setInviteMode(null)}>
           {inviteMode==='create'?<>
             {paragraph(accountMessage('nfShareInvitation','Share this invitation'))}
             {!!invite&&<Text selectable style={{color:colors.ink}}>{invite}</Text>}
@@ -1365,23 +1382,43 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           {status&&paragraph(status)}
           {button(accountMessage('closeViewer','Close'),()=>setInviteMode(null))}
         </MailScreen>}
-        {friends.map(friend=><View key={friend.id} style={{gap:8}}>
+        {directory?.incomplete&&<View style={{gap:8}}>
+          {paragraph(accountMessage('frUnavailable','Some lists couldn’t be loaded.'))}
+          {!offline&&button(accountMessage('dirRetry','Try again'),()=>run(load))}
+        </View>}
+        {!!friends.length&&<Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('frPeople','Your friends')}</Text>}
+        {friendList.searchable&&<DirectorySearch colors={colors} pending={false} query={friendList.query} change={friendList.change}/>}
+        {!!friendList.query&&!friendList.visible.length&&paragraph(accountMessage('uiNoResults','No results.'))}
+        <ListPages state={friendList.pages} label={accountMessage('friends','Friends')} colors={colors}/>
+        {friendList.visible.map(friend=><View key={friend.id} style={{gap:10,borderTopWidth:1,borderTopColor:colors.line,paddingTop:12}}>
           <View style={{flexDirection:'row',gap:10,alignItems:'center'}}>
             {friend.avatar?<Image style={{width:36,height:36,borderRadius:18}} source={{uri:accountHost+friend.avatar}}/>:<Ionicons name="person-circle-outline" size={36} color={colors.muted}/>}
             <View style={{flexShrink:1,gap:4}}>{paragraph('@'+friend.username)}<TrustBadges verified={friend.verified} admin={friend.admin} color={colors.ink}/></View>
           </View>
+          {!offline&&<>
+          <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+            <DavContactLink friend={friend.id} username={friend.username} token={token} colors={colors}/>
+            <NativeActionButton colors={{...colors,accent:colors.danger}} iconOnly icon="person-remove-outline" disabled={busy}
+              label={accountMessage('frRemove','Remove friend')+' @'+friend.username}
+              onPress={()=>confirm(formatAccountMessage('nfRemoveFriendTitle',{name:friend.username}),
+                accountMessage('nfRemoveFriendBody','Both accounts will lose access to files shared through this friendship.'),
+                ()=>run(()=>mutate('friends/'+friend.id,{},'DELETE'),accountMessage('nfFriendRemoved','Friend removed.')))}/>
+          </View>
           {friend.contactLinkKey&&<FriendContactLink linkKey={friend.contactLinkKey} colors={colors}/>}
-          <View style={{flexDirection:'row',flexWrap:'wrap',alignItems:'center',gap:10}}>
-          <DavContactLink friend={friend.id} username={friend.username} token={token} colors={colors}/>
-          {button(accountMessage('frRemove','Remove friend'),()=>confirm(accountMessage('nfRemoveFriendTitle','Remove friend?'),accountMessage('nfRemoveFriendBody','Both accounts will lose access to files shared through this friendship.'),
-            ()=>run(()=>mutate('friends/'+friend.id,{},'DELETE'),accountMessage('nfFriendRemoved','Friend removed.'))))}</View>
+          </>}
         </View>)}
+        {directory?.shared&&<>
         <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('sharedWithYou','Shared with you')}</Text>
-        {incoming.map(file=>row(file.id,file.name,accountMessage('frFromUser','From @{name}').replace('{name}',String(file.from)),fileAction(accountMessage('frDownload','Download {name}').replace('{name}',file.name),'download-outline',
+        {!incoming.length&&paragraph(accountMessage('frNoShared','No files have been shared with you.'))}
+        <ListPages state={incomingPage} label={accountMessage('sharedWithYou','Shared with you')} colors={colors}/>
+        {incoming.slice(incomingPage.start,incomingPage.end).map(file=>row(file.id,file.name,accountMessage('frFromUser','From @{name}').replace('{name}',String(file.from)),offline?null:fileAction(accountMessage('frDownload','Download {name}').replace('{name}',file.name),'download-outline',
           ()=>run(()=>shareDownload('files/shared/'+file.id,file.name,token)))))}
         <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('frYouShared','Files you shared')}</Text>
-        {outgoing.map(file=>row(file.id,file.name,accountMessage('nfWithUser','With @{name}').replace('{name}',String(file.to)),button(accountMessage('frRevoke','Revoke access'),
+        {!outgoing.length&&paragraph(accountMessage('frShareHint','Choose a file in Files to share with a friend.'))}
+        <ListPages state={outgoingPage} label={accountMessage('frYouShared','Files you shared')} colors={colors}/>
+        {outgoing.slice(outgoingPage.start,outgoingPage.end).map(file=>row(file.id,file.name,accountMessage('nfWithUser','With @{name}').replace('{name}',String(file.to)),offline?null:button(accountMessage('frRevoke','Revoke access'),
           ()=>run(()=>mutate('files/shared/'+file.id,{},'DELETE'),accountMessage('nfAccessRevoked','Access revoked.')))))}
+        </>}
         {recordIndex&&(recordIndex.sources.length>0||recordIndex.incoming.length>0||recordIndex.outgoing.length>0)&&<>
           <Text accessibilityRole="header" style={[styles.label,{color:colors.ink}]}>{accountMessage('sharedAppData','Shared app data')}</Text>
           {recordIndex.sources.map(app=><View key={app.id}>{button(app.name,()=>openDetail?.({kind:'friend-source',id:app.id}))}</View>)}
@@ -1404,6 +1441,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         </>}
       </>;
       break;
+    }
     case 'support':
       content=<NativeSupport token={token} colors={colors} offline={!!offline}/>;
       break;
@@ -1684,6 +1722,7 @@ const styles=StyleSheet.create({
   avatar:{width:72,height:72,borderRadius:36},
   label:{fontSize:16,fontWeight:'700'},
   field:{gap:5},
+  inviteAction:{flexGrow:1,flexBasis:136,alignSelf:'stretch',paddingHorizontal:6},
   input:{borderWidth:1,borderRadius:10,paddingHorizontal:12,paddingVertical:10,minHeight:48,fontSize:16},
   button:{minHeight:46,padding:12,alignSelf:'flex-start',justifyContent:'center',borderRadius:11},
   actions:{flexDirection:'row',flexWrap:'wrap',gap:6},
