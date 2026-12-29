@@ -16,6 +16,10 @@ Updated 29 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 ## Work in progress
 
+**29 December 2026, 04:10 UTC · AUTHN-384 · Paused at the requested weekly cutoff.** 50% remaining, reset 4 January 2027 at 23:38:38 UTC. No five-hour reading or reset time was exposed. Development through `1058fee` on `testing` only. [Report and remaining checks](reports/queue-2026-12-29.md#weekly-checkpoint). No new binaries, deployment or production migration.
+
+**Next on resume** — reconcile the local sign-in component types at `apps/dashboard/src/App.tsx` lines 954 and 958 against the pinned dependencies and the hosted dashboard check, then repeat type checking. Keep AUTHN-178 / 348 protection review and restore testing, installed mobile coverage, and AUTHN-340 / 352 update activation and rollback open. Validate new preview ordering on the next authorized paired build and deployment after the independent queue work.
+
 See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. Testing builds remain separate from stable installer releases.
 
 **User verification reported 27 December.** Basic offline use, library viewers, tracked items, authentication and mail worked in earlier testing. Changelog summaries displayed, but missed substantial changes across skipped releases. The platform and build were unspecified. Retain the narrower platform checks below without asking for the same basic tests again.

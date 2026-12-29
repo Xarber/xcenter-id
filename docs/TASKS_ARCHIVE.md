@@ -10160,3 +10160,5 @@ The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db
 29 December · AUTHN-342 / 350 / 363 / 375 / 384. Indexed the selected friend lookup in the four single-recipient paths. [Test results](reports/queue-2026-12-29.md#choosing-one-recipient) include 100-friend timing, locked, unrelated and stale relationships.
 
 29 December · AUTHN-350 / 353 / 375 / 384. Indexed incoming tracked shares, retained current relationship authorization and measured a 100,000-row background population. [Measurements and checks](reports/queue-2026-12-29.md#incoming-tracked-items).
+
+29 December 2026, 04:10 UTC · AUTHN-348 / 353 / 384 · Paused at 50% weekly remaining per user, reset 4 January 2027 at 23:38:38 UTC. Five-hour meter unavailable. Testing commits through `1058fee` include indexed incoming shares (`d68e8ff`) and smaller local AI prompts. [Results and next action](reports/queue-2026-12-29.md#weekly-checkpoint). Reconcile the local dashboard typecheck first. Production remains separate.
