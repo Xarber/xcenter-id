@@ -2,9 +2,9 @@
 
 Updated 29 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
-## Production and builds · 28 December 2026
+## Production and builds · 29 December 2026
 
-**Production web and API are on 1.17.0** at `d7e2db7` with `0355d9a` available for rollback. [Build 74 and deployment evidence](reports/preview-74-2026-12-28.md) covers the earlier preview binaries from `f860933`. Installer previews, stable releases and signed OTA activation remain separate. [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52381104125) · [Desktop](https://github.com/Xarber/xcenter-id/actions/runs/52381099620) · [Quality](https://github.com/Xarber/xcenter-id/actions/runs/52400090259).
+**Production web and API are on 1.18.0** at `27fd60e` with [1.17.0](reports/preview-74-2026-12-28.md) at `d7e2db7` running for rollback. [Build 75 evidence](reports/preview-75-2026-12-29.md) · [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52467846185) · [Desktop](https://github.com/Xarber/xcenter-id/actions/runs/52467846113) · [Quality](https://github.com/Xarber/xcenter-id/actions/runs/52467846030). Installer previews, stable releases and signed OTA activation remain separate.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
@@ -18,7 +18,7 @@ Updated 29 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **29 December 2026, 04:10 UTC · AUTHN-384 · Paused at the requested weekly cutoff.** 50% remaining, reset 4 January 2027 at 23:38:38 UTC. No five-hour reading or reset time was exposed. Development through `1058fee` on `testing` only. [Report and remaining checks](reports/queue-2026-12-29.md#weekly-checkpoint). No new binaries, deployment or production migration.
 
-**Next on resume** — reconcile the local sign-in component types at `apps/dashboard/src/App.tsx` lines 954 and 958 against the pinned dependencies and the hosted dashboard check, then repeat type checking. Keep AUTHN-178 / 348 protection review and restore testing, installed mobile coverage, and AUTHN-340 / 352 update activation and rollback open. Validate new preview ordering on the next authorized paired build and deployment after the independent queue work.
+**Next on resume** — AUTHN-385 resolved the stale component types and checked the new signed preview ordering. Keep AUTHN-178 / 348 protection review and restore testing, installed mobile coverage, and AUTHN-340 / 352 update activation and rollback open. The user requested a stop after build 75 delivery.
 
 See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. Testing builds remain separate from stable installer releases.
 
@@ -136,6 +136,6 @@ Next run the configured quality workflow for the newer testing head or use an ex
 
 **AUTHN-350 / 353 / 375 / 384 · Implemented on testing.** [Incoming tracked items](reports/queue-2026-12-29.md#incoming-tracked-items) now use an index and a current sender lookup. Eight focused tests passed, including upgrade without rewriting relationships. Recipient resolution is in `145b890`.
 
-**AUTHN-385 · In Progress · 29 December 2026 · Build and deploy the saved checkpoint.** Pair the signed testing dashboard and API with the mobile and desktop previews, build the unsigned iOS device IPA locally on the external SSD and place the verified copy in iCloud Drive Downloads/IPAs. Check the dependency mismatch first, then release metadata, source checks, backup, isolated restore, cutover, rollback and artifact integrity. No stable publication or private-data migration requested. Pause the wider queue after delivery.
+**AUTHN-385 · Verified · 29 December 2026 · Build 75 and production deployment.** At `27fd60e` all four source checks, four mobile jobs and four desktop jobs passed. Matched the signed dashboard to production, confirmed recovery with all seven databases and verified the locally built unsigned iOS archive uploaded to iCloud. [Evidence, installer hashes and runtime limits](reports/preview-75-2026-12-29.md). The regular queue remains paused as requested.
 
 **AUTHN-385 · Build preparation complete.** 1.18.0 / 75 uses the reviewed work through `6733a85`. The workspace dependency was an old packed copy with no QR action or icon prop. A fresh copy from the existing package and a clean SSD install both passed strict type checking. All 284 dashboard tests passed on the clean install, with no untranslated strings flagged in 160 screens and zero dashboard audit findings. The [four hosted checks](https://github.com/Xarber/xcenter-id/actions/runs/52445980013) passed on the prior API and desktop code. Updated the release archive and six translations. Existing [screen evidence](reports/queue-2026-12-29.md) covers the changed areas. The remaining work for this request depends on the signed export and device builds. Keep the existing production storage format and the 1.17.0 rollback.
