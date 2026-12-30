@@ -96,7 +96,12 @@ async function exercise(windowless,version){
         messages,total:messages.length,nextOffset:null});
     }
     if(path==='inbox/'+draftId+'/view')return Response.json({...saved,text:saved.preview,attachments:[]});
-    if(path==='inbox/'+mailId+'/view')return Response.json({...message,text:'Saved letter',attachments:[]});
+    if(path==='inbox/'+mailId+'/view')return Response.json({...message,text:'Saved letter',attachments:[],
+      address:'test@example.invalid',sender:{name:'Example sender'},badges:{verified:0,admin:0},
+      formattedBody:{version:1,blocks:[
+        {kind:'paragraph',runs:[{text:'Saved letter',bold:true}]},
+        {kind:'action',runs:[{text:'Open invitation',href:'https://example.invalid/invite'}]},
+      ]}});
     if(path==='calendar'||path==='contacts'){
       const items=book[path];
       if(options?.method==='POST'){
@@ -203,6 +208,13 @@ async function exercise(windowless,version){
           await wait('selection cleared',()=>!get('.xc-message-tools'));
         }else if(get('.xc-mail-tick,.xc-mail-selection,.xc-message-tools'))throw Error('Offline mailbox is writable');
         open.click();
+        await wait('formatted saved message',()=>get('.xc-mail-document strong')?.textContent==='Saved letter');
+        const action=get('.xc-mail-document .xc-mail-link-row a');
+        if(get('.xc-mail-byline')?.textContent!=='Example sender'||get('.xc-mail-byline [role="img"]')||
+            action?.href!=='https://example.invalid/invite'||action.rel!=='noreferrer noopener'||
+            !action.parentElement.textContent.includes('example.invalid'))
+          throw Error('Wrong saved sender, badge or destination');
+        (await button('Show plain text')).click();
         await wait('saved message',()=>get('.xc-mail-body')?.textContent==='Saved letter');
         if(!online){
           if(get('a[href^="/account/inbox/"]')||[...document.querySelectorAll('.xc-mail-reader-actions button')].some(b=>!['Reply','Forward'].includes(b.innerText.trim())))
