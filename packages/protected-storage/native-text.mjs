@@ -67,7 +67,7 @@ const java=head+'package it.xcenter.pilot;\n\nimport java.util.*;\n\nenum VaultT
   '    private final String[] strings;\n    VaultText(String... strings){this.strings=strings;}\n'+
   '    String localized(){\n        int index=Arrays.asList('+line(languages)+').indexOf(Locale.getDefault().getLanguage());\n'+
   '        return strings[Math.max(0,index)];\n    }\n}\n';
-for(const [file,text] of [['apple/VaultText.swift',swift],['android/VaultText.java',java]]){
+for(const [file,text] of [['../../apps/dashboard/modules/xid-protection/ios/Host/VaultText.swift',swift],['../../apps/dashboard/modules/xid-protection/android/src/main/java/it/xcenter/pilot/VaultText.java',java]]){
   const path=new URL(file,import.meta.url);
   if(process.argv.includes('--check')){
     if(readFileSync(path,'utf8')!==text)throw Error('Regenerate '+file);

@@ -61,7 +61,7 @@ jobs:
           sparse-checkout: |
             /services/api/
             /packages/protected-storage/
-            /apps/dashboard/modules/xid-protection/android/src/main/java/it/xcenter/pilot/
+            /apps/dashboard/modules/xid-protection/
             /config/performance-budgets.json
       - uses: actions/setup-node@v4
         with:
