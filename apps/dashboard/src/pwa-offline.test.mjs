@@ -80,17 +80,21 @@ test('upgrade activates only after a complete export and never refreshes open ed
     const listeners=new Map(),dropped=[];
     const origin='https://identity.example.test';
     const current='authnjs-static-current';
-    let claimed=0,activated=0,partial=true;
+    const notes=readFileSync(join(directory,'assets/xid-update.json'),'utf8');
+    assert.match(JSON.parse(notes).version,/^\d+\.\d+\.\d+/);
+    let claimed=0,activated=0,partial=true,staleNotes=false;
     const cache={
       async addAll(requests){
         for(const request of requests) {
           assert.equal(request.credentials,'omit');
           assert.equal(request.cache,'reload');
           assert.equal(request.redirect,'error');
-          assert.ok(['/', '/offline.html'].includes(new URL(request.url).pathname));
+          assert.equal(new URL(request.url).origin,origin);
         }
+        assert.deepEqual(Array.from(requests,r=>new URL(r.url).pathname).sort(),['/','/assets/xid-update.json','/offline.html']);
       },
-      match:async path=>new Response(path!=='/'?'Offline':partial?'Old version':html)
+      match:async path=>new Response(path==='/assets/xid-update.json'?(staleNotes?'{}':notes):
+        path!=='/'?'Offline':partial?'Old version':html)
     };
     runInNewContext(readFileSync(join(directory,'service-worker.js'),'utf8'),{
       URL, Request,Response,
@@ -103,6 +107,11 @@ test('upgrade activates only after a complete export and never refreshes open ed
     assert.equal(activated,0);
     assert.match(dropped.shift(),/^authnjs-static-[0-9a-f]{20}$/);
     partial=false;
+    staleNotes=true;
+    await assert.rejects(start('install'),/Inconsistent/);
+    assert.equal(activated,0);
+    assert.match(dropped.shift(),/^authnjs-static-[0-9a-f]{20}$/);
+    staleNotes=false;
     await start('install'); assert.equal(activated,1);
     await start('activate');assert.equal(claimed,1);
     assert.deepEqual(dropped,['authnjs-static-older']);
