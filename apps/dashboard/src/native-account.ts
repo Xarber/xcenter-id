@@ -10,6 +10,9 @@ export function setNativeOfflineSession(session:typeof accountCache,offline=fals
   offlineMode=offline;
 }
 export function nativeOffline(){return offlineMode;}
+export function currentNativeSession(token:string){
+  return accountCache?.token===token&&accountCache.expires>Date.now();
+}
 import {
   canceledNativeSession,
   nativeCallbackURL,
@@ -81,6 +84,11 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
       ...(data?{'Content-Type':'application/json'}:{}),
     },
     ...(data?{body:JSON.stringify(data)}:{}),
+  }).catch((failure:unknown)=>{
+    // URLSession can reject with a plain Error while Wi-Fi remains connected.
+    // Only classify failures of fetch itself. Never downgrade an HTTP denial.
+    if(signal?.aborted||failure instanceof TypeError)throw failure;
+    throw new TypeError(failure instanceof Error?failure.message:requiresConnection());
   });
   const result=await response.json().catch(()=>null);
   const removed=deletedMessageViews(path,method,data,response.status);

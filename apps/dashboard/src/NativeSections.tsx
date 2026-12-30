@@ -10,6 +10,7 @@ import SavedThumbnail from './SavedThumbnail';
 import {renderedMime} from './saved-preview';
 import TrackedItems from './TrackedItems';
 import {useCallback,useMemo} from 'react';
+import {saveThroughOutage} from './native-save-fallback';
 import {useNativeOfflineViewer} from './native-offline-viewer';
 import {localPreview} from './local-preview';
 import LocalFilePreview from './LocalFilePreview';
@@ -83,7 +84,7 @@ import { ActionSheetIOS, AppState, FlatList, Image, KeyboardAvoidingView, Linkin
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Animated, { FadeIn, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { AccountRequestError, accountHost, nativeRequest, nativeReauthenticate, cleanupNativePasskeys } from './native-account';
+import { AccountRequestError, accountHost, currentNativeSession, nativeRequest, nativeReauthenticate, cleanupNativePasskeys } from './native-account';
 import { formatBytes, storageCategories } from './storage-summary';
 import type { Account } from './web-account';
 import DeveloperPortal from './DeveloperPortal';
@@ -99,6 +100,7 @@ type Theme = DashboardTheme;
 export type NativeSection = 'mail-clients'|'dashboard'|'profile'|'devices'|'device-signin'|'security'|'apps'|'developer'|'permissions'|'storage'|'files'|'friends'|'items'|'mail'|'support'|'admin';
 
 export type NativeSectionsProps = {
+  onConnectionLost?:()=>Promise<void>;
   offline?:boolean;
   section:NativeSection;
   token:string;
@@ -155,7 +157,7 @@ function MailScreen({colors,close,children}:{colors:Theme;close:()=>void;childre
 
 const emptyFriendView=friendView();
 
-export default function NativeSections({ section,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,offline=false,openDetail,closeDetail }:NativeSectionsProps) {
+export default function NativeSections({ section,onConnectionLost,token,account,colors,reload,expired,passkeys,navigate,permissionClient,fileNavigation,detail,active=true,offline=false,openDetail,closeDetail }:NativeSectionsProps) {
   const showDialog=useDialog();
   const compactFiles=useWindowDimensions().width<650;
   const [tileWidth,setTileWidth]=useState(0);
@@ -246,9 +248,10 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   },[files]);
   const downloads=useNativeFileDownloads(account.id??'',token,folder,downloadsAllowed,
     files?.breadcrumbs.at(-1)?.kind==='music'?'music':'file',report,viewerFiles);
-  const offlineViewer=useNativeOfflineViewer(token,offline&&downloadsAllowed?account.id:undefined,downloads.track,viewerFiles,
-    files?.breadcrumbs.at(-1)?.kind);
+  const savedViewer=useNativeOfflineViewer(token,downloadsAllowed?account.id:undefined,downloads.track,viewerFiles,
+    files?.breadcrumbs.at(-1)?.kind,folder);
 
+  const offlineViewer=offline?savedViewer:undefined;
   const selection=useFileSelection(token+':'+section+':'+(folder??''));
   const [thumbnailAction,setThumbnailAction]=useState<{item:Entry;action:'rename'|'share'}|null>(null);
   const [thumbnailName,setThumbnailName]=useState('');
@@ -1029,6 +1032,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         });
         run(()=>shareDownload('files/'+item.id,item.name,token));
       };
+      const viewerRequest=offlineViewer?.request??saveThroughOutage(api,
+        savedViewer?.queuesEdits?savedViewer.request:undefined,
+        id=>currentNativeSession(token)?viewerFiles.get(id)?.sha256:undefined,onConnectionLost);
       const openLibrary=(item:NativeLibraryEntry,queueFavoritesOnly?:boolean,queueItems?:NativeLibraryEntry[],resumeExistingMusic=false)=>{
         if(!folderKind||!fileNavigation.openPreview||offline&&!downloads.available(item))return;
         const eligible=queueItems??files?.files??[];
@@ -1039,7 +1045,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
               files?.breadcrumbs.at(-1)?.id===folder&&
               !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
                 ?folder:undefined,
-            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:exportFile,...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:downloadsAllowed?(f:any)=>setThumbnailAction({item:f,action:'share'}):undefined,onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+f.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}),onRefresh:refreshFiles});
+            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:viewerRequest,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:exportFile,...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:downloadsAllowed?(f:any)=>setThumbnailAction({item:f,action:'share'}):undefined,onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+f.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}),onRefresh:refreshFiles});
       };
 
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
@@ -1247,7 +1253,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {selection.selection&&picked.some(item=>item.folder)&&paragraph(accountMessage('fiFilesOnlyHint','Share and Download are available for files.'))}
         {selection.selection&&picked.some(item=>item.secure||item.hidden)&&paragraph(accountMessage('fiSecureSelectionHint','Open a secure folder to authorize moving or deleting it.'))}
         {(!offline||offlineViewer)&&specializedLibrary&&folderKind&&<LibraryViewer onOfficeCopy={saveOfficeCopy} downloads={downloadsAllowed?downloads:undefined} kind={folderKind} items={files?.files??[]} token={token} mediaPathPrefix="/account/files" apiPathPrefix="files"
-          request={offline&&offlineViewer?offlineViewer.request:api} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer?.queuesEdits} canEdit={!busy&&!offline}
+          request={viewerRequest} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer?.queuesEdits} canEdit={!busy&&!offline}
           selection={offline?null:selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onItemMenu={offline?undefined:item=>menuProps(item,false).onLongPress?.()}
           onOpenPreview={fileNavigation.openPreview?openLibrary:undefined}

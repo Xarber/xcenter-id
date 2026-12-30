@@ -1,12 +1,53 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {bookmark,resumeFile} from './preview-continuity.ts';
+import {bookmark,resumeFile,displayedRevision,editReplay} from './preview-continuity.ts';
 
 const f={id:'entry',name:'private-name',size:24,sha256:'c'.repeat(64),favorite:true};
 const crumbs=[{id:'one'},{id:'two',kind:'notes'}];
 const page={files:[f],breadcrumbs:crumbs};
 const current=bookmark('owner',['one','two'],f,'notes',false,true);
+
+test('only the confirmed edit in this connection unblocks preview recovery',async()=>{
+  const pass=editReplay();
+  const pending=pass.applied(f.id);
+  pass.settle([f.id]);
+  assert.equal(await pending,true);
+  assert.equal(await pass.applied('other'),false);
+  assert.equal(await editReplay().applied(f.id,1),false);
+  const failed=editReplay();
+  failed.settle([]);
+  failed.settle([f.id]);
+  assert.equal(await failed.applied(f.id),false);
+});
+
+test('a later confirmed text read advances the open item without replacing its name or ID',()=>{
+  const read={id:f.id,sha256:'4'.repeat(64),size:17,name:'another name'};
+  assert.deepEqual(displayedRevision(f,read),{...f,size:17,sha256:read.sha256});
+  for(const delta of [{id:'moved'},{sha256:''},{size:-1},{size:NaN}]){
+    assert.equal(displayedRevision(f,{...read,...delta}),f);
+  }
+  assert.equal(displayedRevision(f,undefined),f);
+});
+
+test('only an exact local save can follow a changed listing on reconnect',()=>{
+  const updated={...f,size:33,sha256:'7'.repeat(64)};
+  const latest={...page,files:[updated]};
+  const revision={id:f.id,base:f.sha256,size:updated.size,sha256:updated.sha256};
+  const mark=bookmark('owner',['one','two'],f,'notes',false,true,{...revision,text:'private'});
+  assert.equal('text' in mark.queued,false);
+  assert.equal(resumeFile(mark,'owner',page),f);
+  assert.equal(resumeFile(mark,'owner',latest),updated);
+  assert.equal(resumeFile(mark,'owner',latest,()=>true),undefined);
+  assert.equal(resumeFile(mark,'other',latest),undefined);
+  for(const delta of [{base:'x'},{id:'other'},{sha256:'0'.repeat(64)},{size:34}]){
+    const wrong=bookmark('owner',['one','two'],f,'notes',false,true,{...revision,...delta});
+    assert.equal(resumeFile(wrong,'owner',latest),undefined);
+  }
+  for(const delta of [{favorite:false},{id:'other'},{size:32},{sha256:'1'.repeat(64)}])
+    assert.equal(resumeFile(mark,'owner',{...page,files:[{...updated,...delta}]}),undefined);
+  assert.equal(resumeFile(mark,'owner',{...latest,breadcrumbs:[crumbs[0],{...crumbs[1],secure:true}]}),undefined);
+});
 
 test('reconnect uses current metadata and only the active ordinary path and digest',()=>{
   assert.equal('name' in current,false);

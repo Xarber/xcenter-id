@@ -16,7 +16,7 @@ import AppFileContainer from './AppFileContainer';
 import LibraryViewer, {type LibraryPreviewArgs,type NativeLibraryEntry} from './LibraryViewer';
 import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
-import {bookmark,type PreviewBookmark} from './preview-continuity';
+import {bookmark,type editReplay,type PreviewBookmark} from './preview-continuity';
 import {FileViewMemory} from './file-view-memory';
 import {
   pushFileScreen,
@@ -44,6 +44,7 @@ const root:Route = {key:'files',get title(){return accountMessage('fiYourFiles',
 
 export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'|'fileNavigation'>&{
   refreshSignal?:number;
+  resumedEdits:ReturnType<typeof editReplay>;
   onConnectionLost:()=>Promise<void>;
   onDepthChange?:(depth:number)=>void;
   onPreviewChange?:(visible:boolean)=>void;
@@ -148,7 +149,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     const previous=lastScope.current;
     lastScope.current={token,offline:!!props.offline};
     const last=currentPreview.current;
-    const restore=tabActive&&previous.token===token&&previous.offline!==!!props.offline&&
+    let restore=tabActive&&previous.token===token&&previous.offline!==!!props.offline&&
       last?.screen===screensRef.current.at(-1)?.key?last?.anchor:undefined;
     setPreviewAction(null);
     setResume(undefined);
@@ -171,6 +172,11 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       async()=>{
         await reset();
 
+        if(live&&restore?.queued&&!props.offline){
+          const saved=restore.queued;
+          restore=await props.resumedEdits.applied(saved.id)?
+            {...restore,sha256:saved.sha256,size:saved.size,queued:undefined}:undefined;
+        }
         if(!live||!tabActive)return;
 
         // A remembered ordinary folder might have been
@@ -479,14 +485,14 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         active={current.key===screen.key}
       >
         {screen.preview?<LibraryViewer mode="preview" onOfficeCopy={screen.preview.onOfficeCopy} standalone={screen.preview.standalone}
-          onShowing={item=>{
+          onShowing={(item,localRevision)=>{
             if(screen.key!==screensRef.current.at(-1)?.key)return;
             const ordinary=retainOrdinaryFileRoutes(screensRef.current);
             currentPreview.current={screen:screen.key,anchor:!screen.app&&
               screen.preview?.apiPathPrefix==='files'&&ordinary.length===screensRef.current.length-1&&
               (ordinary.at(-1)?.folder??null)===screen.folder?
               bookmark(props.account.id,ordinary.slice(1).map(row=>row.folder!),item,screen.preview.kind,
-                !!screen.preview.standalone,screen.preview.queueFavoritesOnly):undefined};
+                !!screen.preview.standalone,screen.preview.queueFavoritesOnly,localRevision):undefined};
           }}
           draftFolder={screen.app?undefined:screen.preview.draftFolder}
           draftMemory={fileViews}

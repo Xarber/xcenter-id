@@ -1,5 +1,6 @@
 import {initialSessionView,nextSessionView} from './session-view';
 import {sessionProbe} from './session-probe';
+import {editReplay} from './preview-continuity';
 import {recoverSessionOutbox} from './session-outbox';
 import {resetUnavailable,validOfflineSession} from './reset-file-scope';
 import {portraitSource,savedAccount} from './saved-account';
@@ -50,7 +51,7 @@ import { accountMessage } from './account-locale';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useEffect, useLayoutEffect, useRef, useState, useReducer, type ComponentProps } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useReducer, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -648,6 +649,7 @@ function NativeAccount() {
         (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now(),
       async(signal,live)=>(await import('./native-offline-music')).refreshNativeLeases(owner,token,signal,live));
   },[account?.id,token,offline,locked]);
+  const resumedEdits=useMemo(editReplay,[token,account?.id,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;
     if(!owner||offline||locked||!token)return;
@@ -662,17 +664,20 @@ function NativeAccount() {
       if(account?.canSendMail)void syncMailboxDrafts(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       void flushReminders(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
-      const result=await flush(owner,nativeUploadStore(owner,token),(...args)=>{
+      void flush(owner,nativeUploadStore(owner,token),(...args)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(args[0],token,args[1],args[2]);
-      });
-      if(live&&result.completed)setSharedUploadRevision(value=>value+1);
-      if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      }).then(result=>{
+        if(live&&result.completed)setSharedUploadRevision(value=>value+1);
+        if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      }).catch(()=>{});
       const edits=await flushEdits(owner,nativeUploadStore(owner,token),(...args)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(args[0],token,args[1],args[2]);
       });
-      if(live&&edits.completed)setSharedUploadRevision(value=>value+1);
+      if(!live||activeRef.current!==token)return;
+      resumedEdits.settle(edits.applied);
+      if(edits.completed)setSharedUploadRevision(value=>value+1);
       markStaleCopies(owner,edits.applied);
       if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
@@ -688,10 +693,10 @@ function NativeAccount() {
         ()=>live&&activeRef.current===token,()=>device.nativeDownloadRunning(owner));
     };
     const unsubscribe=watchChangedCopies(owner,refreshDownloads);
-    const run=()=>void replay().catch(()=>{});
+    const run=()=>void replay().catch(()=>{if(live)resumedEdits.settle([]);});
     run();const timer=setInterval(run,60000);
     return ()=>{live=false;unsubscribe();abort.abort();clearInterval(timer);};
-  },[token,account?.id,offline,locked]);
+  },[token,account?.id,offline,locked,resumedEdits]);
   async function openOffline(value:string,preloaded?:Awaited<ReturnType<typeof savedAccount>>){
     if(activeRef.current!==value)return;
     const generation=++cacheGeneration.current;
@@ -758,10 +763,15 @@ function NativeAccount() {
   useEffect(()=>{
     if(!token)return;
     const listener=AppState.addEventListener('change',state=>{
-      if(state==='active'&&!pending)void load(token).catch(()=>{});
+      if(state!=='active'||pending)return;
+      const generation=cacheGeneration.current;
+      void load(token).catch(error=>{
+        if(!offline&&generation===cacheGeneration.current&&resetUnavailable(error))
+          return openOffline(token);
+      }).catch(()=>{});
     });
     return ()=>listener.remove();
-  },[token,pending]);
+  },[token,pending,offline?.token]);
   // An API outage can end without a connectivity event (Wi-Fi stayed up).
   useEffect(()=>{
     if(!offline||pending||loading||locked)return;
@@ -1147,6 +1157,7 @@ function NativeAccount() {
     >{id==='files'&&account&&token
       ?<NativeFileStack key={account.id}
       offline={!!offline}
+      resumedEdits={resumedEdits}
       active={selectedTab==='files'}
       onConnectionLost={()=>openOffline(token)}
       refreshSignal={sharedUploadRevision}

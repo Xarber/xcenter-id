@@ -18,6 +18,7 @@ import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
 import {onOfflineEditsSynced} from './offline-edit-events';
+import {displayedRevision,type QueuedRevision,type ReaderRevision} from './preview-continuity';
 import {durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import {accountMessage,localizedProblem} from './account-locale';
@@ -68,7 +69,7 @@ function PreviewDownloadButton({source,item,color}:{
 }
 
 export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
-  onShowing?:(item:NativeLibraryEntry|undefined)=>void;
+  onShowing?:(item:NativeLibraryEntry|undefined,revision?:QueuedRevision)=>void;
   // Plays and opens verified downloads while the device is offline.
   offlineMedia?:(id:string)=>Promise<string>;
   // Offline text saves are kept on the device and sync later.
@@ -136,7 +137,10 @@ export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewD
     }
     :items.find(i=>i.id===selected)??items[0];
 
-  useEffect(()=>{if(mode==='preview')onShowing?.(active);},[mode,onShowing,active]);
+  const [localRevision,setLocalRevision]=useState<QueuedRevision>();
+  const [confirmed,setConfirmed]=useState<ReaderRevision>();
+  const displayed=active&&displayedRevision(active,confirmed);
+  useEffect(()=>{if(mode==='preview')onShowing?.(displayed,localRevision);},[mode,onShowing,displayed,localRevision]);
   const musicRef=useRef(music);
   musicRef.current=music;
 
@@ -453,7 +457,10 @@ export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewD
     const {id,request:read,prefix:path}=syncedText.current;
     if(!id||!files.includes(id))return;
     void read(path+'/'+id+'?text=1').then((res:{content?:string;sha256?:string})=>{
-      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256)setTextDigest(res.sha256);
+      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256){
+        setTextDigest(res.sha256);
+        setConfirmed({id,sha256:res.sha256,size:new TextEncoder().encode(res.content??'').byteLength});
+      }
     }).catch(()=>{});
   }),[]);
 
@@ -530,6 +537,8 @@ export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewD
     void request(apiPathPrefix+'/'+active.id+'?text=1').then(res=>{
       if(canceled)return;
       const content=res.content??'';
+      setLocalRevision(offlineMedia?res.localRevision:undefined);
+      setConfirmed(!offlineMedia&&res.sha256?{id:active.id,sha256:res.sha256,size:new TextEncoder().encode(content).byteLength}:undefined);
       setTextDigest(res.sha256??'');
       const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
       setText(content);setDraft(saved&&'text' in saved?saved.text:content);
@@ -613,6 +622,8 @@ export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewD
 
       Keyboard.dismiss();
       setText(content);
+      setLocalRevision(result.queued?result.localRevision:undefined);
+      if(!result.queued&&result.sha256)setConfirmed({id,sha256:result.sha256,size:new TextEncoder().encode(content).byteLength});
       setTextDigest(result.sha256??'');
       setPreviewVersion(value=>value+1);
       setDraft(content);
@@ -908,7 +919,7 @@ export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewD
             {!offlineMedia&&(canEdit||active.writable)&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvMove','Move')} onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
             {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={copied?accountMessage('lvCopiedCode','Copied code'):accountMessage('lvCopyCode','Copy code')} onPress={()=>{void Clipboard.setStringAsync(text);setCopied(true);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(false),2000);}} style={{padding:8}}><Ionicons name={copied?'checkmark':'copy-outline'} size={18} color={colors.accent}/></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvDownload','Download')} onPress={()=>onDownload(active)} style={{padding:8}}><Ionicons name="share-outline" size={18} color={colors.accent}/></Pressable>
-            {(downloads?.preview??previewDownloads)&&<PreviewDownloadButton source={(downloads?.preview??previewDownloads)!} item={active} color={colors.accent}/>}
+            {(downloads?.preview??previewDownloads)&&<PreviewDownloadButton source={(downloads?.preview??previewDownloads)!} item={displayed??active} color={colors.accent}/>}
             {!offlineMedia&&onReplace&&active.writable&&<Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvReplaceFile','Replace file')} onPress={()=>onReplace(active)} style={{padding:8}}><Ionicons name="cloud-upload-outline" size={18} color={colors.accent}/></Pressable>}
             {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel={accountMessage('naDelete','Delete')} onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
           </>}

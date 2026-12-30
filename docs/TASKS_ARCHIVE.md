@@ -10194,3 +10194,5 @@ Basic encryption must always be enabled for every data kind, independently of cl
 **AUTHN-387 · Offline continuity on testing.** [Browser results and native safeguards](reports/continuity-2026-12-30.md). Repaired a stale copy after a second edit and preserved ordinary reader context across access changes. Check signed-in native builds on isolated devices, including reconnect, protected folders and account changes. Keep OTA and protection deployment checks open.
 
 - 30 December 2026 · AUTHN-388 / 389. Encrypted the active state and backups and installed the sealed service-export boundary. [Storage checks](reports/required-encryption-2026-12-30.md). AUTHN-387 adds native entry at 6d3f596. Optional device protection is still a distinct acceptance item.
+
+**AUTHN-387 · 30 December 2026.** [iOS continuity](reports/continuity-2026-12-30.md#mid-save-outage-and-reconnect-on-ios) includes the interrupted save and a second offline edit. Separate installed release and update checks remain on the active ledger.
