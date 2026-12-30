@@ -5,7 +5,7 @@
 
 [Shared sign-in](SIGN_IN_GROUPS.md) explains group setup, the Account Overview suggestion, first consent, in-place return and turning off suggestions.
 
-[Production 1.19.0 and installed OTA recovery](reports/production-76-2026-12-30.md) · [Mobile sign-in and offline replay](reports/continuity-2026-12-30.md) · [Offline access, OTA and protection on simulators](reports/simulator-75-2026-12-30.md) · [1.18.0 deployment and build checks](reports/preview-75-2026-12-29.md) · [Current queue evidence](reports/queue-2026-12-29.md) · [1.17.0 deployment](reports/preview-74-2026-12-28.md) · [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)
+[Production 1.20.0 and mail reader](reports/mail-reader-2026-12-30.md#production-delivery) · [1.19.0 and installed OTA recovery](reports/production-76-2026-12-30.md) · [Mobile sign-in and offline replay](reports/continuity-2026-12-30.md) · [Offline access, OTA and protection on simulators](reports/simulator-75-2026-12-30.md) · [1.18.0 deployment and build checks](reports/preview-75-2026-12-29.md) · [Current queue evidence](reports/queue-2026-12-29.md) · [1.17.0 deployment](reports/preview-74-2026-12-28.md) · [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)
 
 [Tracked items](TRACKED_ITEMS.md) covers the shared map, photo pins, item removal, permissions, history, sharing and alerts.
 
