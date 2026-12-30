@@ -224,11 +224,12 @@ if bind_compiled or expected.get("requireManagedRuntime") is True:
         "Expo runtime differs from the verified native source fingerprint",
         platform, managed_runtime, observed
     )
-    assert any(
-        entry["path"] == f"modules/xid-file-drop/{platform}"
-        and re.fullmatch(r"[a-f0-9]{40,64}", entry["hash"])
-        for entry in expected["nativeInputs"]
-    ), "Missing native module fingerprint"
+    for name in ("xid-file-drop", "xid-protection"):
+        assert any(
+            entry["path"] == f"modules/{name}/{platform}"
+            and re.fullmatch(r"[a-f0-9]{40,64}", entry["hash"])
+            for entry in expected["nativeInputs"]
+        ), "Missing native module fingerprint for " + name
 
 if not bind_compiled:
     assert observed == runtime, (

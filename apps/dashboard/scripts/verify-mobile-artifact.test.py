@@ -57,8 +57,9 @@ class ArtifactChecks(unittest.TestCase):
                 'workflow': 'managed', 'publicationAuthorized': False,
                 'platform': platform, 'revision': REV, 'requireManagedRuntime': True,
                 'runtimeVersion': MANAGED,
-                'nativeInputs': [] if missing else [
-                    {'path': 'modules/xid-file-drop/' + platform, 'hash': 'c' * 40}
+                'nativeInputs': [
+                    {'path': 'modules/' + name + '/' + platform, 'hash': 'c' * 40}
+                    for name in ('xid-file-drop', 'xid-protection') if name != missing
                 ],
                 'certificateSha256': hashlib.sha256(CERT).hexdigest(),
             }))
@@ -88,7 +89,8 @@ class ArtifactChecks(unittest.TestCase):
 
     def test_missing_platform_input(self):
         for v in ('ipa', 'apk'):
-            with self.subTest(v): self.verify(v, MANAGED, missing=True)
+            for name in ('xid-file-drop', 'xid-protection'):
+                with self.subTest(v, module=name): self.verify(v, MANAGED, missing=name)
 
 
 if __name__ == '__main__':

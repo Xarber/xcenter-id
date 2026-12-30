@@ -9,6 +9,7 @@ import {createAppApprovals} from './app-approval.mjs';
 import {createAccountApprovalRoute} from './account-approval.mjs';
 import {openProtectedVault} from './protected-vault.mjs';
 import {protectedVaultRoute} from './protected-vault-route.mjs';
+import {trustedAccess} from './trusted-access.mjs';
 import {validateSandbox} from './sandbox-config.mjs';
 import {createPeerJsGateway} from './peerjs-gateway.mjs';
 import {createAdminSearch} from './admin-search.mjs';
@@ -217,16 +218,21 @@ const applicationData=configuration?openApplicationData({path:join(state,'app-da
   otherUsage:owner=>accountFiles.fileBytes(owner)+Object.values(otherStorage(owner,false)).reduce((sum,value)=>sum+value,0),
   notify:notifyAppChange,
 }):null;
-if(sandbox&&process.env.AUTHNJS_PROTECTED_VAULT_PILOT==='1'){
+// Enrolling a trusted device is separate from required database encryption.
+// Disabling new enrollment must never orphan an existing protected account.
+const enrollment=!sandbox&&process.env.XID_ADP_ENROLLMENT==='1';
+const vaultFile=join(state,'protected-vault.sqlite');
+if(sandbox?process.env.AUTHNJS_PROTECTED_VAULT_PILOT==='1':enrollment||existsSync(vaultFile)){
   protectedVault=openProtectedVault({
-    database:join(state,'protected-vault.sqlite'),issuer:origin,
+    database:vaultFile,issuer:origin,
     canProtectAppData:(owner,client)=>applicationData.canProtectAppData(owner,client),
     remaining:owner=>accounts.storageCapacity(owner)-accountFiles.fileBytes(owner)
       -Object.values(otherStorage(owner)).reduce((sum,value)=>sum+value,0),
   });
 }
-const vaultRoute=protectedVault&&protectedVaultRoute({vault:protectedVault,accounts,
-  authenticateApp:token=>provider?.dataAccess(token,{native:true})});
+const vaultRoute=sandbox?protectedVault&&protectedVaultRoute({vault:protectedVault,accounts,
+  authenticateApp:token=>provider?.dataAccess(token,{native:true})}):
+  trustedAccess({accounts,vault:protectedVault,enrollment,sourceAddress});
 if(applicationData)registry.attachStorage(join(state,'app-data.sqlite'));
 const configurationRoute=appConfiguration({accounts,registry,applicationData});
 provider = configuration ? createIdentityProvider({

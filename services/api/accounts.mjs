@@ -1230,6 +1230,10 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     current: (req) => session(req),
     sessionActive:(owner,hash)=>lookupSession.get(hash,now())?.owner===owner,
     nativeCurrent: req => nativeRequest(req) ? session(req) : null,
+    protectedSession(owner,hash){
+      const active=lookupSession.get(hash,now());
+      return active?.owner===owner&&available(owner)&&native.accepts(hash)&&confirmed(active);
+    },
     shareUploadSessionActive:(owner,hash)=>
       native.accepts(hash)&&
       lookupSession.get(hash,now())?.owner===owner&&

@@ -45,6 +45,7 @@ import type {NativeDetail} from './native-navigation';
 import ApplicationStorage from './ApplicationStorage';
 import AdminStorageDefaults from './AdminStorageDefaults';
 import AccountActivity from './AccountActivity';
+import NativeProtectionControl from './NativeProtectionControl';
 import AdminSearch from './AdminSearch';
 import ListPages from './ListPages';
 import {useListPage} from './list-page';
@@ -825,7 +826,9 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         {selectedKey&&<>{field(accountMessage('pkName','Passkey name'),keyName,setKeyName,{maxLength:64})}{button(accountMessage('pkSaveName','Save name'),()=>run(async()=>{
           await mutate('passkey/rename',{id:selectedKey,name:keyName});setSelectedKey(null);
         },accountMessage('pkRenamed','Passkey renamed.')))}</>}
-        {button(accountMessage('pkAddSecure','Add a passkey in secure browser'),passkeys)}<AccountActivity token={token} colors={colors}/></>;
+        {button(accountMessage('pkAddSecure','Add a passkey in secure browser'),passkeys)}
+        <NativeProtectionControl token={token} enabled={active&&!offline} colors={colors}/>
+        <AccountActivity token={token} colors={colors}/></>;
       break;}
     case 'apps':
       content=<>{apps.length===0&&paragraph(accountMessage('nfNoAppsYet','No linked apps yet.'))}

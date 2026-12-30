@@ -48,11 +48,13 @@ assert.ok(
 
 const nativeInputs=[];
 assert.equal(result.workflow,'managed');
-const moduleSource=result.fingerprintSources.find(
-  source=>source.type==='dir'&&source.filePath==='modules/xid-file-drop/'+platform
-);
-assert.ok(moduleSource?.hash,'Missing platform-specific X-Center native module');
-nativeInputs.push({path:moduleSource.filePath,hash:moduleSource.hash});
+for(const name of ['xid-file-drop','xid-protection']){
+  const moduleSource=result.fingerprintSources.find(
+    source=>source.type==='dir'&&source.filePath==='modules/'+name+'/'+platform
+  );
+  assert.ok(moduleSource?.hash,'Missing platform-specific X-Center native module '+name);
+  nativeInputs.push({path:moduleSource.filePath,hash:moduleSource.hash});
+}
 
 for(const required of fingerprintConfig.extraSources){
   const found=result.fingerprintSources.find(

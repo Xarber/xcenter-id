@@ -35,12 +35,41 @@ final class AndroidVaultChannel extends VaultChannel {
     @Override void check() throws Expired {
         if(credential==null || SystemClock.elapsedRealtime()>=deadline || !active.current())throw new Expired();
     }
-    @Override void close(){credential=null;}
+    boolean isOpen(){return credential!=null;}
+
+    @Override synchronized void close(){
+        String previous=credential;
+        credential=null;
+        if(previous==null)return;
+        // Zero local authority immediately. Expiry is enforced if delivery fails.
+        new Thread(()->{
+            try{send(issuer,account,previous,Action.CLOSE,new byte[]{123,125},()->true);}
+            catch(Exception ignored){}
+        },"xid-protection-close").start();
+    }
+
+    static AndroidVaultChannel redeem(String issuer,byte[] verifier,Session active) throws Exception {
+        ProtectedDevice.Bound.validate(issuer);
+        require(verifier.length==32);
+        byte[] proof=body("verifier",encode(verifier)).json.getBytes(StandardCharsets.UTF_8);
+        try{
+            Reply grant=send(issuer,null,null,Action.REDEEM,proof,active);
+            return new AndroidVaultChannel(issuer,grant.text("owner"),grant.text("token"),active);
+        }finally{Arrays.fill(proof,(byte)0);}
+    }
+
     @Override Reply post(Action action,byte[] body) throws Exception {
-        require(Looper.getMainLooper()!=Looper.myLooper() && CookieHandler.getDefault()==null);
         check();
         String token=credential;
         require(token!=null);
+        return send(issuer,account,token,action,body,()->{
+            try{check();return true;}catch(Expired error){return false;}
+        });
+    }
+
+    private static Reply send(String issuer,String account,String token,Action action,byte[] body,Session live) throws Exception {
+        require(Looper.getMainLooper()!=Looper.myLooper() && CookieHandler.getDefault()==null);
+        if(!live.current())throw new Expired();
         String endpoint=issuer+"/account/protected-vault/"+action.path;
         HttpsURLConnection http=(HttpsURLConnection)new URL(endpoint).openConnection();
         try {
@@ -56,18 +85,19 @@ final class AndroidVaultChannel extends VaultChannel {
             http.setRequestProperty("Content-Type","application/json");
             http.setRequestProperty("Accept-Encoding","identity");
             http.setRequestProperty("Cache-Control","no-store");
-            http.setRequestProperty("Authorization","Bearer "+token);
+            if(token!=null)http.setRequestProperty("Authorization","Bearer "+token);
+            else require(action==Action.REDEEM);
             http.setRequestProperty("X-AuthNJS-Native","account-manager");
             http.setRequestProperty("X-AuthNJS-Request","account-consent");
-            http.setRequestProperty("X-XID-Vault-Account",account);
-            check();
+            if(account!=null)http.setRequestProperty("X-XID-Vault-Account",account);
+            if(!live.current())throw new Expired();
             long until=SystemClock.elapsedRealtime()+15_000;
             try(OutputStream output=http.getOutputStream()){
-                check();
+                if(!live.current())throw new Expired();
                 output.write(body);
             }
             int status=http.getResponseCode();
-            check();
+            if(!live.current())throw new Expired();
             require(endpoint.equals(http.getURL().toExternalForm()));
             if(status==404 && action==Action.RECEIVE)throw new Pending();
             if(status==401 || status==403)throw new Expired();
@@ -79,7 +109,7 @@ final class AndroidVaultChannel extends VaultChannel {
             try(InputStream input=http.getInputStream()){
                 byte[] buffer=new byte[4096];
                 for(int n;(n=input.read(buffer))!=-1;){
-                    check();
+                    if(!live.current())throw new Expired();
                     require(SystemClock.elapsedRealtime()<until && data.size()+n<=32768);
                     data.write(buffer,0,n);
                 }

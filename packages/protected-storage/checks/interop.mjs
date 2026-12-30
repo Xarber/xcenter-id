@@ -24,7 +24,10 @@ if(signer)assert.ok(platform==='apple'&&simulator,'--signer requires an Apple si
 const build=mkdtempSync(join(tmpdir(),'xid-custody-'));
 let cleanupTarget;
 function compile(command,args){
-  execFileSync(command,args,{cwd,timeout:120_000,stdio:['ignore','inherit','inherit']});
+  const native=join(cwd,'../../apps/dashboard/modules/xid-protection');
+  const files=args.map(value=>value.startsWith('apple/')?join(native,'ios/Host',value.slice(6)):
+    value.startsWith('android/')?join(native,'android/src/main/java/it/xcenter/pilot',value.slice(8)):value);
+  execFileSync(command,files,{cwd,timeout:120_000,stdio:['ignore','inherit','inherit']});
 }
 
 // Use a disposable emulator only. The DEX contains the fixture, never test data.

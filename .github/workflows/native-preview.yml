@@ -44,7 +44,8 @@ jobs:
         run: |
           set -euo pipefail
           xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 \
-            -swift-version 6 -warnings-as-errors -typecheck packages/protected-storage/apple/*.swift
+            -swift-version 6 -warnings-as-errors -typecheck apps/dashboard/modules/xid-protection/ios/Host/*.swift
+          npm ci --omit=dev --prefix services/api
           node packages/protected-storage/checks/interop.mjs apple
       - run: npm ci
       - run: npm run prepare:ios-sharing

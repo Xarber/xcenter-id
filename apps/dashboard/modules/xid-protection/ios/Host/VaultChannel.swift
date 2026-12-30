@@ -4,6 +4,7 @@
 import Foundation
 
 enum VaultEndpoint: String {
+    case redeem, closeSession = "close"
     case status = "review-state", initialize
     case pair = "request-device", receive = "receive-device", claim
     case approve, decline, prepareRemoval = "prepare-revoke", remove = "revoke-device"
@@ -98,18 +99,52 @@ final class AppleVaultChannel: VaultChannel, @unchecked Sendable {
         credential = token
     }
 
+    var isOpen: Bool { lock.withLock { credential != nil } }
+
     func check() throws {
         try ensure(ContinuousClock.now < expires && active(), .expired)
         try ensure(lock.withLock { credential != nil }, .denied)
     }
 
-    func close() { lock.withLock { credential = nil } }
+    func close() {
+        let token = lock.withLock {
+            let old = credential
+            credential = nil
+            return old
+        }
+        guard let token else { return }
+        // Local lock is immediate. Expiration on the server is also enforced
+        // independently if the best-effort close never leaves the device.
+        DispatchQueue.global(qos: .utility).async { [issuer, account] in
+            _ = try? Self.send(.closeSession, body: Data("{}".utf8), issuer: issuer,
+                               token: token, account: account, check: {})
+        }
+    }
+
+    private struct Grant: Decodable { let owner, token: String }
+
+    static func redeem(issuer: String, verifier: Data, active: @escaping @Sendable () -> Bool) throws -> AppleVaultChannel {
+        try VaultBinding.validate(issuer: issuer)
+        try ensure(verifier.count == 32)
+        let proof = try JSONEncoder().encode(["verifier": verifier.wire])
+        let result = try send(.redeem, body: proof, issuer: issuer, token: nil, account: nil) {
+            try ensure(active(), .expired)
+        }
+        let grant = try JSONDecoder().decode(Grant.self, from: result)
+        return try AppleVaultChannel(issuer: issuer, owner: grant.owner, token: grant.token, active: active)
+    }
 
     func post(_ action: VaultEndpoint, body: Data) throws -> Data {
         try ensure(!Thread.isMainThread, .unavailable)
         try check()
-        guard let token = lock.withLock({ credential }),
-              let url = URL(string: issuer + "/account/protected-vault/" + action.rawValue)
+        guard let token = lock.withLock({ credential }) else { throw VaultFailure.denied }
+        return try Self.send(action, body: body, issuer: issuer, token: token, account: account, check: check)
+    }
+
+    private static func send(_ action: VaultEndpoint, body: Data, issuer: String, token: String?,
+                             account: String?, check: () throws -> Void) throws -> Data {
+        try ensure(!Thread.isMainThread, .unavailable)
+        guard let url = URL(string: issuer + "/account/protected-vault/" + action.rawValue)
         else { throw VaultFailure.denied }
         let config = URLSessionConfiguration.ephemeral
         config.httpShouldSetCookies = false
@@ -125,10 +160,13 @@ final class AppleVaultChannel: VaultChannel, @unchecked Sendable {
         request.httpMethod = "POST"
         request.httpBody = body
         request.allHTTPHeaderFields = [
-            "Content-Type": "application/json", "Authorization": "Bearer " + token,
-            "X-AuthNJS-Native": "account-manager", "X-AuthNJS-Request": "account-consent",
-            "X-XID-Vault-Account": account
+            "Content-Type": "application/json", "Cache-Control": "no-store",
+            "X-AuthNJS-Native": "account-manager", "X-AuthNJS-Request": "account-consent"
         ]
+        if let token, let account {
+            request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")
+            request.setValue(account, forHTTPHeaderField: "X-XID-Vault-Account")
+        } else { try ensure(action == .redeem, .denied) }
         try check()
         session.dataTask(with: request).resume()
         return try reply.receive(action, check)

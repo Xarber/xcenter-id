@@ -9,7 +9,7 @@ import static it.xcenter.pilot.VaultWire.*;
 // these endpoints and strongly typed fields cross the transport boundary.
 abstract class VaultChannel {
     enum Action {
-        STATUS("review-state"), CREATE("initialize"), PAIR("request-device"),
+        REDEEM("redeem"), CLOSE("close"), STATUS("review-state"), CREATE("initialize"), PAIR("request-device"),
         RECEIVE("receive-device"), CLAIM("claim"), APPROVE("approve"), DECLINE("decline"),
         REVOKE("prepare-revoke"), REMOVE("revoke-device"),
         CHALLENGE("prepare-recovery"), RESTORE("recover-device");
