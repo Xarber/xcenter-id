@@ -7,7 +7,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {profileEnvelope} from './account-metadata.mjs';
 import {openLyrics} from './music-lyrics.mjs';
 import {ensureFileInventory} from './user-file-inventory.mjs';

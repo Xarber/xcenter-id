@@ -20,7 +20,7 @@ export function adminProfileSearch(db,open){
     ORDER BY p.username LIMIT ${batch}`);
   const detail=db.prepare(`SELECT p.owner,p.username,p.given_name AS givenName,p.surname
     FROM identity_profiles p WHERE p.owner=? AND p.username=? AND ${visible}`);
-  scan.setReturnArrays(true);
+  scan.raw(true);
   return async function searchAdminUserPage(query,aborted,page,size){
     const hits=pageBuffer(page,size);
     let cursor='';

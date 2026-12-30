@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './fixtures/database.mjs';
 import { test } from 'node:test';
 import nodemailer from 'nodemailer';
 import { openMailStore } from './mail-store.mjs';

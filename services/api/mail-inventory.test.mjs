@@ -7,7 +7,7 @@ import {handleInbox} from './mail-routes.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {test} from 'node:test';
 import {openMailStore} from './mail-store.mjs';
 import {mailboxPage,standardMailFolders} from './mailbox-views.mjs';
@@ -195,7 +195,7 @@ test('one burst reuses raw inventory only until the next turn or a local or exte
   const statement=inspect.prepare('SELECT 1');
   const prototype=Object.getPrototypeOf(statement);
   const all=t.mock.method(prototype,'all'),iterate=t.mock.method(prototype,'iterate');
-  const reads=()=>[...all.mock.calls,...iterate.mock.calls].filter(call=>call.this.sourceSQL.includes('SELECT m.uid,m.folder,m.flags')).length;
+  const reads=()=>[...all.mock.calls,...iterate.mock.calls].filter(call=>call.this.source.includes('SELECT m.uid,m.folder,m.flags')).length;
   const get=owner=>store.mailboxIndex(owner,standardMailFolders)[0].rows[0];
   const first=get('a');
   first.flags.push('fake');

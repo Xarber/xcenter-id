@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './fixtures/database.mjs';
 import { test } from 'node:test';
 import { createAccounts } from './accounts.mjs';
 
@@ -724,7 +724,7 @@ test('indexed lookups re-evaluate session locks, revoked addresses, permissions 
       ['SELECT address FROM verified_emails WHERE owner=? ORDER BY verified','verified_emails_by_owner'],
       ['DELETE FROM account_sessions WHERE expires<=?','account_sessions_expiry'],
     ]){
-      const plan=db.prepare('EXPLAIN QUERY PLAN '+sql).all();
+      const plan=db.prepare('EXPLAIN QUERY PLAN '+sql).all(...Array((sql.match(/\?/g)??[]).length).fill(null));
       assert.ok(plan.some(entry=>entry.detail.includes(index)),JSON.stringify(plan));
       assert.ok(!plan.some(entry=>entry.detail.startsWith('SCAN ')),JSON.stringify(plan));
     }

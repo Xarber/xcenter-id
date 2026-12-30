@@ -3,7 +3,7 @@ import {createCipheriv,createDecipheriv,randomBytes,randomUUID} from 'node:crypt
 import {lookup} from 'node:dns/promises';
 import {request as httpsRequest} from 'node:https';
 import {BlockList,isIP} from 'node:net';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {SaxesParser} from 'saxes';
 import {readFileInput} from './file-input.mjs';
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {createCipheriv,createDecipheriv,createHash,randomBytes} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {SaxesParser} from 'saxes';
 import {readFileInput} from './file-input.mjs';
 import {selectedFriend} from './friend-directory.mjs';

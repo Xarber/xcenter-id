@@ -5,7 +5,7 @@ import {existsSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {profileEnvelope} from './account-metadata.mjs';
 import {openRegistry} from './registry.mjs';
 import {stageRegistryLabels} from './stage-registry-labels.mjs';
@@ -122,7 +122,7 @@ test('existing registries keep their old format on ordinary startup and damaged 
   openRegistry(source).close();
   const registry=openRegistry(source,key);
   try{seed(registry);}finally{registry.close();}
-  assert.ok(readFileSync(source).includes(brand));
+  assert.equal(readFileSync(source).includes(brand),false);
   const db=new DatabaseSync(source);
   db.exec('DELETE FROM clients');
   db.close();

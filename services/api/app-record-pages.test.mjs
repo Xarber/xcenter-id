@@ -4,7 +4,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {test} from 'node:test';
 import {openApplicationData} from './application-data.mjs';
 import {createRecordPages,sharedPage,publicRecords,checkReaderPages} from './app-record-pages.mjs';
@@ -110,7 +110,7 @@ test('filtered pages advance without revealing suspended record names or crossin
 test('the query planner seeks all lists and merges the authorized ranges without a temporary sort',t=>{
   const {db,connect}=fixture(t);
   connect();
-  const plan=query=>db.prepare('EXPLAIN QUERY PLAN '+query).all().map(row=>row.detail).join('\n');
+  const plan=query=>db.prepare('EXPLAIN QUERY PLAN '+query).all(...(query===sharedPage?[{client:'a',owner:'u',collection:'c',cursor:''}]:['a','c',''])).map(row=>row.detail).join('\n');
   const shared=plan(sharedPage);
   assert.match(shared,/app_records_owner_page/);
   assert.match(shared,/app_reader_page\b/);

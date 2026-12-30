@@ -1,3 +1,4 @@
+import './fixtures/database.mjs';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';

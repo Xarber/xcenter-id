@@ -214,46 +214,38 @@ echo "Staging directory: $stage"
 echo "=== RUN ONLINE SQLITE BACKUP ==="
 
 output="$stage/snapshot"
-# A full runtime disk can stop Docker creating even a read-only container.
-# SQLite's online backup API also runs in the host CLI. Restrict it to the
-# runtime uid, no capabilities, no startup file and read-only input. Never
-# copy live SQLite/WAL files as ordinary files or publish partial output.
-read_sqlite(){
-  timeout 180 setpriv --reuid=1000 --regid=1000 --clear-groups \
-    --no-new-privs --bounding-set=-all env -i HOME=/nonexistent \
-    PATH=/usr/bin:/bin SQLITE_TMPDIR="$stage" \
-    /usr/bin/sqlite3 -batch -bail -init /dev/null -readonly "$@"
-}
+# Only the deployment's encrypted adapter may read production state.
+# Fail closed on low space or runtime errors. The host sqlite3 fallback
+# cannot read these pages and may never produce a plaintext snapshot.
+key=/srv/xcenter/secrets/xcenter-id-public/xid-storage.key
+test -f "$key" && test ! -L "$key" &&
+  test "$(stat -c '%u:%a:%s:%h' "$key")" = 1000:400:32:1 ||
+  fail "Application encryption key unavailable."
+modules_mount="$(docker inspect \
+  --format '{{range .Mounts}}{{if eq .Destination "/app/node_modules"}}{{.Source}}|{{.RW}}{{end}}{{end}}' "$container")"
+[[ "$modules_mount" = /srv/xcenter/data/.xcenter-id-releases/*'|false' ]] ||
+  fail "Active dependency mount is not trusted."
+modules="${modules_mount%|false}"
+test -d "$modules" && test "$(realpath "$modules")" = "$modules" &&
+  test "$(stat -c '%u' "$modules")" = 0 &&
+  test -d "$release/node_modules" && test ! -L "$release/node_modules" &&
+  test -f "$release/encrypt-state.mjs" && test -f "$release/secure-database.mjs" ||
+  fail "Application storage runtime unavailable."
 runtime_free="$(df -Pk /var/lib | awk 'NR==2 {print $4}')"
-if [[ "$runtime_free" =~ ^[0-9]+$ && "$runtime_free" -lt 131072 ]]; then
-  echo "Low runtime storage. Using isolated SQLite online backup on the data volume."
-  install -d -m 0700 -o 1000 -g 1000 -- "$output"
-  while IFS= read -r file; do
-    [[ "$file" =~ ^[a-z][a-z-]*\.sqlite$ ]] ||
-      fail "Unexpected SQLite filename."
-    test ! -L "$state/$file" && test -f "$state/$file" ||
-      fail "Source changed during backup."
-    read_sqlite "$state/$file" ".timeout 3000" ".backup '$output/$file'"
-    test -s "$output/$file" && test ! -L "$output/$file" ||
-      fail "Missing SQLite backup."
-  done <<< "$expected"
-else
-  docker run \
-    --rm \
-    --pull never \
-    --network none \
-    --user 1000:1000 \
-    --read-only \
-    --cap-drop ALL \
-    --security-opt no-new-privileges \
-    -v "$release:/app:ro" \
-    -v "$state:/state:ro" \
-    -v "$stage:/backup:rw" \
-    "$image" \
-    node /app/backup.mjs \
-      /state \
-      /backup/snapshot
-fi
+[[ "$runtime_free" =~ ^[0-9]+$ && "$runtime_free" -ge 131072 ]] ||
+  fail "Insufficient encrypted backup runtime space."
+run_isolated(){
+  docker run --rm --pull never --network none \
+    --user 1000:1000 --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --pids-limit 64 \
+    --cpus=1 --memory=512m --memory-swap=512m \
+    --tmpfs /tmp:rw,noexec,nosuid,nodev,size=96m,mode=1777 \
+    -v "$release:/app:ro" -v "$modules:/app/node_modules:ro" \
+    -v "$key:/storage.key:ro" -e XID_STORAGE_KEY_FILE=/storage.key \
+    "$@"
+}
+run_isolated -v "$state:/state:ro" -v "$stage:/backup:rw" \
+  "$image" node /app/backup.mjs /state /backup/snapshot
 
 test -d "$output" &&
   test ! -L "$output" ||
@@ -269,20 +261,9 @@ test "$observed" = "$expected" ||
 
 echo "=== INDEPENDENT SQLITE INTEGRITY CHECKS ==="
 
-while IFS= read -r file; do
-
-  test -s "$output/$file" ||
-    fail "Empty snapshot: $file"
-
-  result="$(read_sqlite "$output/$file" \
-    'PRAGMA quick_check;')"
-
-  test "$result" = ok ||
-    fail "Snapshot verification failed: $file"
-
-  echo "$file: quick_check passed"
-
-done <<< "$expected"
+run_isolated -v "$output:/snapshot:ro" \
+  "$image" node /app/encrypt-state.mjs verify /snapshot ||
+  fail "Encrypted snapshot validation failed."
 
 echo "=== REVALIDATE PRODUCTION BEFORE PUBLICATION ==="
 
@@ -297,6 +278,7 @@ echo "=== WRITE VERIFIED SNAPSHOT RECEIPT ==="
 
 cat > "$output/backup-receipt.txt" <<RECEIPT
 format=1
+encryption=xid-pages-v1
 source_revision=$revision
 source_container=$container
 created_utc=$(date -u +%FT%TZ)

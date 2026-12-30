@@ -24,7 +24,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { openEmailVerification } from './email-verification.mjs';
 import sharp from 'sharp';
 import {isUsername, ageRangeFromBirthday, validateProfile, validateUsername } from './identity-profile.mjs';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import {
   generateAuthenticationOptions, generateRegistrationOptions,
   verifyAuthenticationResponse, verifyRegistrationResponse,
@@ -1187,7 +1187,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       db.exec('COMMIT');
     } catch (error) {
       db.exec('ROLLBACK');
-      if (error.code?.startsWith('ERR_SQLITE_CONSTRAINT')) throw new AccountError(409, 'This passkey is already registered.');
+      if (error.code?.startsWith('SQLITE_CONSTRAINT')) throw new AccountError(409, 'This passkey is already registered.');
       throw error;
     }
     if (action === 'signup') login(req,res,challenge.owner);

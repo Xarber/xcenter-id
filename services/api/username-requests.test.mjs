@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdtempSync,readFileSync,rmSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {accountMetadata,profileEnvelope} from './account-metadata.mjs';
 import {stageMetadata} from './stage-account-metadata.mjs';
 import {createAccounts} from './accounts.mjs';

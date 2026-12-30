@@ -2,7 +2,7 @@
 // Keep the app directory's display labels distinct from names on the sign-in
 // account. A fresh keyed store uses sealed_* columns. Existing registries are
 // upgraded only on an isolated copy with stage-registry-labels.mjs.
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {hkdfSync} from 'node:crypto';
 import {accountMetadata} from './account-metadata.mjs';
 import {nextSearchBatch} from './admin-search.mjs';

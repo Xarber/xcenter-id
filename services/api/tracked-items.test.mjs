@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {openApplicationData} from './application-data.mjs';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {openTracking} from './tracked-items.mjs';
 
 test('existing shares gain a recipient index without replacing or duplicating relationships',t=>{

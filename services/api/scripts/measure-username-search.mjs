@@ -3,7 +3,7 @@
 // A zero-delay heartbeat measures how long an unrelated reader must wait.
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {accountMetadata} from '../account-metadata.mjs';
 import {stageUsernameRequests,usernameRequests} from '../username-requests.mjs';
 import {createAdminSearch,matchAdminQuery} from '../admin-search.mjs';

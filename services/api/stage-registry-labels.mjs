@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Operate only on a stopped, verified snapshot and a new private destination.
 // The old service must never open the replacement before a compatible rollback exists.
-import {DatabaseSync,backup} from 'node:sqlite';
+import {DatabaseSync,backup} from './secure-database.mjs';
 import {chmodSync,mkdirSync,readFileSync,renameSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';

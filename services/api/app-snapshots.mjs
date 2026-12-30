@@ -1,3 +1,4 @@
+import {mutationPages} from './mutation-pages.mjs';
 import {createHash,randomUUID} from 'node:crypto';
 
 const recordSelector=/^[A-Za-z0-9_-]{1,80}(?:\/[A-Za-z0-9_-]{1,80})?$/;
@@ -81,15 +82,15 @@ export function openAppSnapshots(db,{names,editable,restoredFileMetadata}) {
     )) AS bytes`);
   const remove=db.prepare('DELETE FROM app_snapshots WHERE owner=? AND (? IS NULL OR client=?) AND (? IS NULL OR id=?)');
   const insert=db.prepare('INSERT INTO app_snapshots VALUES(?,?,?,?,?,?,?,?,?,?)');
-  const liveRecords=db.prepare('SELECT * FROM app_records WHERE owner=? AND client=?');
+
   const addVersion=db.prepare(`INSERT OR IGNORE INTO app_snapshot_record_versions VALUES(?,?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})`);
   const recordRef=db.prepare('INSERT INTO app_snapshot_records VALUES(?,?)');
   const discardVersions=db.prepare(`DELETE FROM app_snapshot_record_versions WHERE owner=? AND (? IS NULL OR client=?)
     AND NOT EXISTS(SELECT 1 FROM app_snapshot_records WHERE version=app_snapshot_record_versions.version)`);
-  const liveFiles=db.prepare(`SELECT f.*,t.id AS content,t.metadata
+  const liveFiles=(owner,client)=>mutationPages(db,`f.*,t.id AS content,t.metadata
     FROM app_files f LEFT JOIN file_transfers t ON t.id=coalesce(f.content_id,f.id)
     AND t.committed=1 AND t.owner=f.owner AND t.client=f.client AND t.size=f.size
-    WHERE f.owner=? AND f.client=?`);
+    `,'f','f.owner=? AND f.client=?',[owner,client]);
   const fileRef=db.prepare('INSERT INTO app_snapshot_files VALUES(?,?,?,?,?,?,?)');
   const fingerprintRecords=db.prepare('SELECT version FROM app_snapshot_records WHERE snapshot=? ORDER BY version');
   const fingerprintFiles=db.prepare('SELECT id,content,size,created,browseable,metadata FROM app_snapshot_files WHERE snapshot=? ORDER BY id');
@@ -131,7 +132,7 @@ export function openAppSnapshots(db,{names,editable,restoredFileMetadata}) {
     let bytes=512,records=0,files=0;
     insert.run(id,owner,client,version,created,bytes,records,files,Number(appCreated),
       names.encodeSelection({id,owner,client,version,selection}));
-    if(selectors===null||selectors.size)for(const row of liveRecords.iterate(owner,client)){
+    if(selectors===null||selectors.size)for(const row of mutationPages(db,'* FROM app_records','app_records','owner=? AND client=?',[owner,client],8)){
       const logical=names.open(row);
       if(selectors&&!selectors.has(logical.collection)&&!selectors.has(logical.collection+'/'+logical.id))continue;
       const context=JSON.stringify([owner,client,logical.collection,logical.id,row.revision,row.public,row.readers]);
@@ -141,7 +142,7 @@ export function openAppSnapshots(db,{names,editable,restoredFileMetadata}) {
       records++;
       bytes+=row.bytes;
     }
-    if(selected.files!=='none')for(const row of liveFiles.iterate(owner,client)){
+    if(selected.files!=='none')for(const row of liveFiles(owner,client)){
       if(!includesFile(selected.files,row))continue;
       if(!row.content)fail(503,'Some files are unavailable.');
       fileRef.run(id,row.id,row.content,row.size,row.created,row.browseable,row.metadata);
@@ -220,7 +221,7 @@ export function openAppSnapshots(db,{names,editable,restoredFileMetadata}) {
         const selection=JSON.parse(snapshot.selection);
         if(selection.files==='editable'||selection.files==='browseable'){
           const inSnapshot=db.prepare('SELECT 1 FROM app_snapshot_files WHERE snapshot=? AND id=?');
-          for(const row of liveFiles.iterate(owner,client)){
+          for(const row of liveFiles(owner,client)){
             if(inSnapshot.get(id,row.id)&&!includesFile(selection.files,row)){
               fail(409,'A file is no longer eligible for this restore.');
             }

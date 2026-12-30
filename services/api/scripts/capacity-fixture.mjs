@@ -8,7 +8,7 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {monitorEventLoopDelay,performance} from 'node:perf_hooks';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {accountMetadata} from '../account-metadata.mjs';
 import {createAccountFiles} from '../account-files.mjs';
 import {createHostedDav} from '../hosted-dav.mjs';

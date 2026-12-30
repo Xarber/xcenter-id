@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {mutationPages} from './mutation-pages.mjs';
 // Run against an offline snapshot. Never replace or write to the source file.
-import {DatabaseSync,backup} from 'node:sqlite';
+import {DatabaseSync,backup} from './secure-database.mjs';
 import {mkdirSync,readFileSync,renameSync,chmodSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -32,7 +33,7 @@ export async function stageMetadata(source,directory,key,{sealDavNames=false,sea
     verifyKey(db,key);
     db.exec('PRAGMA journal_mode=DELETE; PRAGMA secure_delete=ON; BEGIN IMMEDIATE');
     const saveProfile=db.prepare("UPDATE identity_profiles SET given_name=?,surname='',age_range='' WHERE owner=?");
-    for(const row of db.prepare('SELECT * FROM identity_profiles').iterate()){
+    for(const row of mutationPages(db,'* FROM identity_profiles','identity_profiles')){
       const {owner,username,given_name:givenName,surname,age_range:ageRange}=row;
       if(readProfileEnvelope(key,owner,username,givenName)){
         if(surname||ageRange)throw Error('Ambiguous encrypted profile. Review the offline copy.');
@@ -54,7 +55,7 @@ export async function stageMetadata(source,directory,key,{sealDavNames=false,sea
       if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name=?").get(table))continue;
       const owned=table==='connected_apps';
       const update=db.prepare('UPDATE '+table+' SET label=? WHERE '+column+'=?'+(owned?' AND owner=?':''));
-      for(const row of db.prepare(sql).iterate()){
+      for(const row of mutationPages(db,sql.slice(7),table)){
         const binding=[kind,row.owner,row.id];
         const plain=m.readLabel(...binding,row.label);
         if(plain!==row.label)continue;
@@ -65,7 +66,7 @@ export async function stageMetadata(source,directory,key,{sealDavNames=false,sea
       }
     }
     const save=db.prepare('UPDATE account_activity SET subject=?,detail=? WHERE id=?');
-    for(const row of db.prepare('SELECT * FROM account_activity').iterate()){
+    for(const row of mutationPages(db,'* FROM account_activity','account_activity')){
       const {owner,kind,created}=row;
       const decoded=m.readActivity(owner,row);
       if(m.sealedActivity(row))continue;

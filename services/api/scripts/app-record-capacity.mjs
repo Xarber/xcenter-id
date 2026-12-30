@@ -2,7 +2,7 @@
 // A private fixture for measure-capacity. No external credentials, accounts or databases.
 import {createCipheriv,createHash,randomBytes} from 'node:crypto';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {openApplicationData} from '../application-data.mjs';
 import {openRecordNames,publicRecordAddress} from '../app-record-names.mjs';
 import {openRegistry} from '../registry.mjs';

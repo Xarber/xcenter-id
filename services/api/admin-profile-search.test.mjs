@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {adminProfileSearch} from './admin-profile-search.mjs';
 import {profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
 

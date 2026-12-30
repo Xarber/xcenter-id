@@ -1,7 +1,7 @@
 import {emailRestrictions,validClaimRequirements} from './app-email-policy.mjs';
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
 import { createHash,randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import {signInRegistry} from './sign-in-groups.mjs';
 import {registryLabels,orderedProfiles} from './registry-labels.mjs';
 
@@ -301,7 +301,7 @@ function prepareRegistry(db,labels,profileKey) {
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
     attachStorage(path){
-      db.prepare('ATTACH DATABASE ? AS hosted_config').run(path);
+      db.attachStorage(path);
     },
     saveConfiguration(owner,id,configuration,storageChange){
       const previous=this.lookupWithBrand(owner,id);

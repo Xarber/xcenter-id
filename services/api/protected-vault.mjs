@@ -2,7 +2,7 @@
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {stagedRotation} from './staged-rotation.mjs';
 import {protectedBroker} from './protected-broker.mjs';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
 const envelopeSize=96*1024;

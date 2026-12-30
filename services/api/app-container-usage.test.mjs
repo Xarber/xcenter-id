@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {test} from 'node:test';
 import {recordUsage,fileUsage,checkAppContainerUsage} from './app-container-usage.mjs';
 

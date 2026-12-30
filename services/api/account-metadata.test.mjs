@@ -28,7 +28,7 @@ test('account metadata keeps old labels readable and binds ciphertext to each re
 
 test('offline metadata staging requires a proven key, preserves input and skips migrated entries',async t=>{
   const {createAccounts}=await import('./accounts.mjs');
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const {createCipheriv}=await import('node:crypto');
   const {mkdtempSync,rmSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
@@ -125,7 +125,7 @@ test('account service refuses missing keys and stores app and Internet Account n
   const {mkdtempSync,rmSync,existsSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
   const {join}=await import('node:path');
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const {createAccounts}=await import('./accounts.mjs');
   const {openMailCredentials}=await import('./mail-credentials.mjs');
   const dir=mkdtempSync(join(tmpdir(),'xid-label-'));

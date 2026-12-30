@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import { oidcStorageCodec } from './oidc-storage-codec.mjs';
 
 export function openOidcStore(path, key) {

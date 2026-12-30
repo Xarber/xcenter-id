@@ -180,7 +180,7 @@ test('verified app databases isolate users and services, encrypt records and gat
 });
 
 test('hosted payload ciphertext authenticates publication and recipient flags at rest',async()=>{
- const {mkdtempSync,readFileSync,rmSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {DatabaseSync}=await import('node:sqlite');
+ const {mkdtempSync,readFileSync,rmSync}=await import('node:fs');const {tmpdir}=await import('node:os');const {join}=await import('node:path');const {DatabaseSync}=await import('./fixtures/database.mjs');
  const dir=mkdtempSync(join(tmpdir(),'xcenter-db-')),path=join(dir,'data.sqlite');
  const registry=openRegistry(':memory:');const app=registry.submit('developer','A','https://a.example.test/callback');registry.approve(app.id,'a');registry.verifyApp(app.id,true);
  const service=openApplicationData({path,key:Buffer.alloc(32,19),registry,accounts:{available:()=>true,isDisconnected:()=>false,linkedGrant:()=> 'fixture',current:()=>({owner:'user'})},authenticate:()=>({client:'a',owner:'user'})});
@@ -211,7 +211,7 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   const {mkdtempSync,rmSync}=await import('node:fs');
   const {tmpdir}=await import('node:os');
   const {join}=await import('node:path');
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const dir=mkdtempSync(join(tmpdir(),'xcenter-snapshot-'));
   const path=join(dir,'app-data.sqlite');
   const registry=openRegistry(':memory:');
@@ -937,7 +937,7 @@ test('linked permissions and eligible exporters survive an unrelated full public
 });
 
 test('permission icons follow committed registry updates from another connection without retaining access',async t=>{
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const dir=mkdtempSync(join(tmpdir(),'permission-icons-'));
   const path=join(dir,'registry.sqlite');
   const registry=openRegistry(path);
@@ -965,7 +965,7 @@ test('permission icons follow committed registry updates from another connection
 });
 
 test('Files resolves legacy container preferences once per owner, without widening developer access',async t=>{
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const {fixtureWriter}=await import('./scripts/app-record-capacity.mjs');
   const dir=mkdtempSync(join(tmpdir(),'container-preferences-'));
   const key=randomBytes(32),path=join(dir,'apps.sqlite'),registry=openRegistry(':memory:');

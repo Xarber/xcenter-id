@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {mutationPages} from './mutation-pages.mjs';
 // Only the approved public handle belongs in the directory. Requests have no
 // lookup by name. Keep the two proposed values in a single authenticated row.
 import {matchAdminQuery,nextSearchBatch} from './admin-search.mjs';
@@ -101,7 +102,7 @@ export function stageUsernameRequests(db,metadata){
     db.exec('ALTER TABLE username_change_requests RENAME TO previous_username_requests');
     db.exec(schema);
     const insert=db.prepare('INSERT INTO username_change_requests VALUES(?,?,?,?,?)');
-    for(const row of db.prepare('SELECT * FROM previous_username_requests').iterate()){
+    for(const row of mutationPages(db,'* FROM previous_username_requests','previous_username_requests')){
       insert.run(row.owner,row.id,encode(metadata,row),row.expires,row.confirmed);
       changed++;
     }

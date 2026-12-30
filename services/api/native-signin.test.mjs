@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './fixtures/database.mjs';
 import { test } from 'node:test';
 import {accountMetadata} from './account-metadata.mjs';
 import { createAccounts } from './accounts.mjs';

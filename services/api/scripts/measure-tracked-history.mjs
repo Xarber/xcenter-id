@@ -2,7 +2,7 @@
 // In-memory fixture. No configuration, HTTP, files or user state.
 import assert from 'node:assert/strict';
 import {createCipheriv,hkdfSync,randomBytes,randomUUID} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {openTracking} from '../tracked-items.mjs';
 
 const db=new DatabaseSync(':memory:');

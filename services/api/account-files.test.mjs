@@ -1590,7 +1590,7 @@ test('Finder batches preserve encrypted bytes and roll back invalid chunks',asyn
 
 
 test('Library favorites migrate existing memberships without duplication',async t=>{
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const {mkdtemp,rm}=await import('node:fs/promises');
   const {tmpdir}=await import('node:os');
   const {join}=await import('node:path');

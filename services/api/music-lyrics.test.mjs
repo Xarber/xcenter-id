@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {openLyrics,parseLyrics} from './music-lyrics.mjs';
 
 test('Enhanced LRC keeps actual word and line times without inventing timestamps',()=>{

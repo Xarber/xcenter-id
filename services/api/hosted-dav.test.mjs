@@ -7,7 +7,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {test} from 'node:test';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {openDavAccounts} from './dav-accounts.mjs';

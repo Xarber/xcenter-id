@@ -1,6 +1,6 @@
 import {isUsername} from './identity-profile.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import {linkQuery,linksQuery,requestsQuery,requestLifetime} from './friend-directory.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');

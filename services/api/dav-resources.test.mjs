@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {davResources,stageDavNames,stageDavResources} from './dav-resources.mjs';
 

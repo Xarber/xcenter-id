@@ -5,7 +5,7 @@ import {openRegistry} from './registry.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 
 test('only a confirmed administrator can search and page grouped results',async()=>{
   const users=Array.from({length:25},(_,index)=>({id:String(index),title:'Fixture'}));

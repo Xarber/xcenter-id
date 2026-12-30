@@ -32,7 +32,7 @@ export async function fillLargeAccounts({database,users,mail,dimensions,small,up
     leaf:small?2:8,album:small?8:256,letters:small?10:432,attachments:small?4:48,
     attachmentBytes:small?1536:49152};
   const attachment=Buffer.alloc(large.attachmentBytes,65).toString('base64').match(/.{1,76}/g).join('\r\n');
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('../fixtures/database.mjs');
   const db=new DatabaseSync(database);
   const append=db.prepare('INSERT INTO user_files VALUES(?,?,?,?,zeroblob(32))');
   const attach=db.prepare('INSERT INTO user_file_folders VALUES(?,?)');

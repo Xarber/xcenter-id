@@ -1,3 +1,4 @@
+import {mutationPages} from './mutation-pages.mjs';
 import {sendServiceExport} from './service-export.mjs';
 import {recordUsage} from './app-container-usage.mjs';
 import {serviceWriteBatch} from './service-write-batch.mjs';
@@ -13,7 +14,7 @@ import {isUsername} from './identity-profile.mjs';
 import {createCipheriv,createHash,randomBytes} from 'node:crypto';
 import {statfsSync} from 'node:fs';
 import {dirname} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 const hash=value=>createHash('sha256').update(value).digest('hex');
 const name=/^[a-zA-Z0-9_-]{1,80}$/;
 const clientPattern='([A-Za-z0-9_-]{1,100})';
@@ -129,8 +130,8 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
     const put=db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})
       ON CONFLICT(client,owner,collection,id) DO UPDATE SET readers=excluded.readers,public=excluded.public,
       revision=excluded.revision,bytes=excluded.bytes,envelope=excluded.envelope`);
-    const rows=db.prepare(`SELECT v.* FROM app_snapshot_records r JOIN app_snapshot_record_versions v USING(version)
-      WHERE r.snapshot=? AND v.owner=? AND v.client=?`).iterate(id,owner,client);
+    const rows=mutationPages(db,'v.* FROM app_snapshot_records r JOIN app_snapshot_record_versions v USING(version)',
+      'r','r.snapshot=? AND v.owner=? AND v.client=?',[id,owner,client],8);
     for(const saved of rows){
       const current=getCurrent.get(owner,client,saved.collection,saved.id);
       const logical=names.open(saved);

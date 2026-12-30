@@ -1,5 +1,8 @@
 # Advanced Data Protection design and pilot
 
+[Required server-managed encryption](operations/ENCRYPTED_STORAGE.md) covers persistent database pages, indexes and new backups in the current source, independently of optional client protection. Historical plaintext findings below remain relevant to old copies and to what a running server can see. Check the [release record](ACTIVE_TASKS.md) for deployment evidence.
+
+
 Advanced Data Protection would be an optional account setting. It would separate signing in to the account from unlocking its protected data. The service currently encrypts file content and record payloads at rest with server-held keys. That protects an offline copy of the databases and allows authorized server-side reads. The proposal changes who can decrypt protected content.
 
 ## Trusted device and recovery

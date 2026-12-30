@@ -1,5 +1,8 @@
 # Security findings and storage design
 
+[Required server-managed encryption](operations/ENCRYPTED_STORAGE.md) covers persistent database pages, indexes and new backups in the current source, independently of optional client protection. Historical plaintext findings below remain relevant to old copies and to what a running server can see. Check the [release record](ACTIVE_TASKS.md) for deployment evidence.
+
+
 The static review covered the legacy file save, upload, move, remove, list and download handlers, shared permissions, session lookup and encryption helpers. Historical keys and account records were left in place. No legacy endpoint was exercised.
 
 | Finding | Evidence and impact | Current protection |

@@ -1,6 +1,6 @@
 import {emailDirectory} from './email-directory.mjs';
 import {primaryAddress,mailboxHost} from './service-domains.mjs';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {Resolver} from 'node:dns/promises';
 import {simpleParser} from 'mailparser';
 import {authenticate} from 'mailauth';

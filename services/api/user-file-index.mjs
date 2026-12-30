@@ -54,7 +54,7 @@ export function openUserFileIndex(db,key,mayPersist,indexed=false){
         from+' ORDER BY f.created DESC,f.id')
     };
   });
-  for(const entry of inventory)entry.members.setReturnArrays(true);
+  for(const entry of inventory)entry.members.raw(true);
   const created=db.prepare('INSERT INTO user_file_index(file,summary) VALUES (?,?)');
   const put=db.prepare(`INSERT OR IGNORE INTO user_file_index(file,summary)
     SELECT f.id,? FROM user_files f LEFT JOIN user_file_folders l ON l.file=f.id

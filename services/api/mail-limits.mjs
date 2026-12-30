@@ -1,4 +1,4 @@
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 export function openMailLimits(path,{daily=200,monthly=1000}={}){
  const db=new DatabaseSync(path);db.exec(`PRAGMA busy_timeout=3000;
  CREATE TABLE IF NOT EXISTS external_mail_limits(owner TEXT PRIMARY KEY,daily INTEGER,monthly INTEGER) STRICT;

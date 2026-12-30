@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import {selectedFriend} from './friend-directory.mjs';
 
 const idPattern = /^[0-9a-f-]{36}$/;

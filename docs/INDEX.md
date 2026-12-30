@@ -1,5 +1,8 @@
 # X-Center ID
 
+[Required server-managed encryption](operations/ENCRYPTED_STORAGE.md) covers persistent database pages, indexes and new backups in the current source, independently of optional client protection. Historical plaintext findings below remain relevant to old copies and to what a running server can see. Check the [release record](ACTIVE_TASKS.md) for deployment evidence.
+
+
 [Shared sign-in](SIGN_IN_GROUPS.md) explains group setup, the Account Overview suggestion, first consent, in-place return and turning off suggestions.
 
 [Offline access, OTA and protection on simulators](reports/simulator-75-2026-12-30.md) · [1.18.0 deployment and build checks](reports/preview-75-2026-12-29.md) · [Current queue evidence](reports/queue-2026-12-29.md) · [1.17.0 deployment](reports/preview-74-2026-12-28.md) · [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)

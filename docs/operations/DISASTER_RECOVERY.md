@@ -4,7 +4,7 @@
 
 ## Coverage and trust
 
-The existing systemd timer runs daily after 03:20 appliance time with a delay of up to ten minutes. The service creates a private directory on the data mount. SQLite's online backup API handles each database separately. This does not guarantee one transaction spanning all databases. For coordinated schema changes stop writers and capture a final consistent copy. The service checks that the live revision and database inventory stayed stable, runs SQLite checks, records per-file SHA-256 values and atomically publishes the directory. It reserves 2 GiB plus the estimated input databases and WALs. The [runtime disk fallback](XCENTER_ID_PRODUCTION.md#backup-when-the-system-disk-is-full) covers a failure to allocate a disposable backup container.
+The existing systemd timer runs daily after 03:20 appliance time with a delay of up to ten minutes. The service creates a private directory on the data mount. The [encrypted copy tool](ENCRYPTED_STORAGE.md) reads a consistent transaction per database and verifies a newly keyed snapshot. This does not guarantee one transaction spanning all databases. For coordinated schema changes stop writers and capture a final consistent copy. The service checks that the live revision and database inventory stayed stable, runs SQLite checks, records per-file SHA-256 values and atomically publishes the directory. It reserves 2 GiB plus the estimated input databases and WALs. If the runtime cannot start, the job fails closed. Restore capacity before retrying.
 
 Snapshots contain sensitive data even when individual values are encrypted. Access is restricted to the service owner and administrators. Checksums beside the files detect accidental damage. They cannot authenticate a snapshot from an untrusted source. Keep a separate protected copy of the receipt when exporting. Keys, deployment settings, external storage volumes and binaries require their own independent recovery material. Never upload real backups or credentials to a release or CI job.
 
@@ -13,10 +13,10 @@ Snapshots contain sensitive data even when individual values are encrypted. Acce
 Use a private working directory outside the source snapshot and the application state. Run the following as the unprivileged service identity with the network disabled and Python 3.11 or newer. Supply the revision from the verified deployment record independently.
 
 ```sh
-python3 -I deploy/xcenter/backup/verify-snapshot.py "$snapshot" "$scratch" "$revision"
+python3 -I deploy/xcenter/backup/verify-snapshot.py "$snapshot" "$scratch" "$revision" --encrypted-verifier "$api/encrypt-state.mjs"
 ```
 
-The verifier requires the complete inventory, private regular files and a matching receipt. It copies into empty scratch space, compares digests, opens each copy as immutable, checks SQLite integrity and foreign keys, compares both files again and removes its own working copies. For historic receipts only, `--legacy` accepts a complete absence of checksums and reports that it could only compare current source and copy. A partial set or mismatch fails in both modes. Keep these checks separate from the application-level rehearsal of authorization, database opening, file reads and DAV discovery with a compatible process. Never send test mail or push notifications from recovery data.
+Encrypted receipts require Node 24 with the matching locked driver and a private read-only storage key. Only for a legacy plaintext rehearsal, omit the encrypted verifier. The verifier requires the complete inventory, private regular files and a matching receipt. It copies into empty scratch space, compares digests, opens each copy as immutable, checks SQLite integrity and foreign keys, compares both files again and removes its own working copies. For historic receipts only, `--legacy` accepts a complete absence of checksums and reports that it could only compare current source and copy. A partial set or mismatch fails in both modes. Keep these checks separate from the application-level rehearsal of authorization, database opening, file reads and DAV discovery with a compatible process. Never send test mail or push notifications from recovery data.
 
 ## Incident restore
 

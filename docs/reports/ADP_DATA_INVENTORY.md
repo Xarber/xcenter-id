@@ -1,5 +1,8 @@
 # ADP data inventory · 19 December 2026
 
+[Required server-managed encryption](../operations/ENCRYPTED_STORAGE.md) covers persistent database pages, indexes and new backups in the current source, independently of optional client protection. Historical plaintext findings below remain relevant to old copies and to what a running server can see. Check the [release record](../ACTIVE_TASKS.md) for deployment evidence.
+
+
 This inventory is step 1 of the Advanced Data Protection design in `docs/ADVANCED_DATA_PROTECTION.md`. It was derived from source in `services/api` on `testing` at commit `d43171f`. It is read-only analysis: no server was run, no database was opened and no data was changed. Every claim was checked against the code rather than the docs. Line references are `file.mjs:line` in `services/api`.
 
 "Encrypted" below always means AES-256-GCM with a random 12-byte nonce, stored as `nonce ‖ tag ‖ ciphertext`. The AAD binds the row to the listed values. An attacker who swaps ciphertext between rows cannot get it accepted. The server holds every key except the protected vault's, so all "encrypted" data is readable by a running server and by anyone who has both a database copy and the config files.

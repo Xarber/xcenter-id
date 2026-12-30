@@ -4,7 +4,7 @@ import {mailFolderLabels} from './mail-folder-labels.mjs';
 import {createPreviewBatches} from './mail-preview-batches.mjs';
 import {createMailPreviewCache} from './mail-preview-cache.mjs';
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import { simpleParser } from 'mailparser';
 import { convert } from 'html-to-text';
 
@@ -109,7 +109,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
     JOIN mail_items m ON m.id=i.id WHERE i.owner=? ORDER BY i.received DESC,i.id LIMIT 1000`);
   // The dashboard applies its own stable sort. Use the covering delivery
   // order here and leave UID ordering in folderList for IMAP clients.
-  inventory.setReturnArrays(true);
+  inventory.raw(true);
   // Readers arriving in one event-loop turn can share the raw SQLite
   // tuples. Never retain a decoded label, body, search or badge. Flags
   // are parsed afresh for each caller. Neither IMAP nor a second process

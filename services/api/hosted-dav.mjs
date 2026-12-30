@@ -9,7 +9,7 @@ import {directoryReceipts} from './directory-receipts.mjs';
 import {davCollectionSettings} from './dav-collection-settings.mjs';
 import {davResources} from './dav-resources.mjs';
 import {Readable} from 'node:stream';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {SaxesParser} from 'saxes';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {requestAddress} from './request-budget.mjs';

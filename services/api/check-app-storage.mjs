@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Run against the staged app-data.sqlite copy after the candidate has opened it.
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {checkAppContainerUsage} from './app-container-usage.mjs';
 import {checkReaderPages} from './app-record-pages.mjs';
 

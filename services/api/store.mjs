@@ -1,5 +1,5 @@
 import { createHash, createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 
 export const untilRevoked = Number.MAX_SAFE_INTEGER;
 

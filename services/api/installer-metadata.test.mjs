@@ -246,7 +246,7 @@ test('macOS installer packages show title, identifier, version and architectures
 });
 
 test('Stored files read a byte range by decrypting only the chunks that hold it',async()=>{
-  const {DatabaseSync}=await import('node:sqlite');
+  const {DatabaseSync}=await import('./fixtures/database.mjs');
   const {openFileTransfers,uploadChunkSize}=await import('./file-transfers.mjs');
   const db=new DatabaseSync(':memory:');
   const transfers=openFileTransfers(db,Buffer.alloc(32,7));

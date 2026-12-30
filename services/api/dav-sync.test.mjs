@@ -5,7 +5,7 @@ import {randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {createHostedDav} from './hosted-dav.mjs';
 
 const sync=(token='',limit='',level='1',prop='<d:getetag/>')=>
