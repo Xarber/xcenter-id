@@ -1,6 +1,6 @@
 {
   "1.20.0": {
-    "revision": "72173f994dcec8c089de8a78a9c44d7c488aad52",
+    "revision": "46f2a92428694556e86b274be2b5dd2439f9de64",
     "commits": [
       {
         "id": "7353b54df3798f5522520e770c929c9d50ac32c9",
@@ -101,6 +101,31 @@
         "id": "72173f994dcec8c089de8a78a9c44d7c488aad52",
         "title": "fix(mail): restore the original account notification card in both readers",
         "detail": "Changed areas: apps/dashboard, docs/MAIL.md, docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "26a7b73f69654e1a3d3a031518a062e9eaf5e021",
+        "title": "docs(release): include restored mail cards and offline drafts in the update notes",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard."
+      },
+      {
+        "id": "dc193933d64efabe43c8d56675305c6c063fa314",
+        "title": "docs(mail): record offline drafts and notification card verification",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "60b3f9dc1ff55b0f8f13fd563c6b9f17bcb5ade6",
+        "title": "docs(mail): record the stored message upgrade and rollback check",
+        "detail": "Changed areas: docs/reports."
+      },
+      {
+        "id": "7b32d3d4927d754fbbed76c313c491e3eb99e1ac",
+        "title": "feat(mail): ship formatted notifications and offline drafts in 1.20.0 (#27)",
+        "detail": "Promote the approved mobile inbox, the bounded message reader and the draft synchronization fixes. Verify the signed mobile and desktop updates alongside the web and API deployment."
+      },
+      {
+        "id": "46f2a92428694556e86b274be2b5dd2439f9de64",
+        "title": "fix(deps): patch WebSocket runtimes and desktop packaging for 1.20.0",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, services/api."
       }
     ]
   },
