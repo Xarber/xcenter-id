@@ -410,7 +410,7 @@ async function coldStart(){
 }
 
 const hashes=['sha2.js','_md.js','_u64.js','utils.js'];
-const allowed=[...hashes,'listing-pages','offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=[...hashes,'listing-pages','offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','account-alerts.ts','public-artwork.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){
