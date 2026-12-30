@@ -18,6 +18,13 @@ export type AccountEntryProps = {
   describeError?:(text:string)=>string;
   appearance?:'light'|'dark';
   compact?:boolean;
+  /** Place the verification steps inside the host's card. */
+  embedded?:boolean;
+  /** Customize only the first step. Method selection and verification stay in AccountEntry. */
+  renderWelcome?:(entry:{
+    username:string;change:(username:string)=>void;submit:(value:string)=>void;
+    busy:boolean;checking:boolean;error?:string;
+  })=>ReactNode;
   submitButtonRef?:Ref<ComponentRef<typeof Pressable>>;
   icon?:(name:'passkey'|'signup'|'qr'|'back'|'mail'|'support',color:string)=>ReactNode;
   transparent?:boolean;
@@ -28,7 +35,7 @@ export type AccountEntryProps = {
 export function AccountEntry({
   onSignIn,onCreateAccount,onUsernameSubmit,onUsernamePasskey,onEmailRequest,onIncomingRequest,onIncomingCheck,
   onCodeSubmit,onOtherDevice,pending=false,pendingAction,error,children,transparent=true,appearance,compact=false,
-  message:t=(_key,fallback)=>fallback,describeError=text=>text,icon,submitButtonRef,
+  message:t=(_key,fallback)=>fallback,describeError=text=>text,icon,submitButtonRef,renderWelcome,embedded=false,
 }:AccountEntryProps) {
   const system=useColorScheme();
   const dark = (appearance??system) === 'dark';
@@ -142,11 +149,19 @@ export function AccountEntry({
   const codeLabel=t('shEmailCode','Email sign-in code');
   const heading=compact?t('shSignIn','Sign in'):t('shSignInTitle','Sign in with X-Center ID');
 
+  function changeUsername(value:string){
+    setUsername(value);setFailure('');setNeedsPasskey(false);setCanEmail(false);setCanIncoming(false);setEmailLocked(false);
+  }
+  if(direct&&renderWelcome&&!needsPasskey&&!ticket&&!incoming){
+    return <>{renderWelcome({username,change:changeUsername,busy,checking:active==='username',
+      submit:value=>{if(value.trim())void submit('',value);},
+      error:failure||error?describeError(failure||error||''):undefined})}{children}</>;
+  }
   const alert=error||failure?<Text accessibilityRole="alert" style={{color:ink}}>{describeError(failure||error||'')}</Text>:null;
   return (
-    <View style={[styles.card,!transparent&&{backgroundColor:dark?'#192433':'#fff'}]}>
+    <View style={[embedded?styles.embedded:styles.card,!transparent&&{backgroundColor:dark?'#192433':'#fff'}]}>
       <View style={[styles.brandRow,direct&&styles.heading,compact&&styles.wrapped]}>
-        <Image source={require('./assets/xcenter-id-mark.png')} style={styles.mark} accessible={false} accessibilityIgnoresInvertColors/>
+        {!embedded&&<Image source={require('./assets/xcenter-id-mark.png')} style={styles.mark} accessible={false} accessibilityIgnoresInvertColors/>}
         {direct?<Text accessibilityRole="header" style={[styles.title,compact&&styles.compactHeading,{color:ink}]}>{heading}</Text>:
           <Text style={[styles.brand,{color}]}>X-Center ID</Text>}
       </View>
@@ -164,7 +179,7 @@ export function AccountEntry({
         }}
           {...(Platform.OS==='ios'?{textContentType:'oneTimeCode' as const}:{autoComplete:'one-time-code' as const})}
           keyboardType="number-pad" autoFocus selectTextOnFocus={!!failure} editable={!busy&&!expired} style={[styles.input,{color:ink,borderColor:muted}]}/>
-          :needsPasskey?null:<TextInput key="username" accessibilityLabel={usernameLabel} value={username} onChangeText={value=>{setUsername(value);setFailure('');setNeedsPasskey(false);setCanEmail(false);setCanIncoming(false);setEmailLocked(false);}}
+          :needsPasskey?null:<TextInput key="username" accessibilityLabel={usernameLabel} value={username} onChangeText={changeUsername}
             autoComplete="username" autoCapitalize="none" autoCorrect={false} maxLength={24} editable={!busy}
             returnKeyType="go" onSubmitEditing={({nativeEvent})=>{if(nativeEvent.text.trim())void submit('',nativeEvent.text);}}
             style={[styles.input,{color:ink,borderColor:muted}]}/>}
@@ -200,6 +215,7 @@ export function AccountEntry({
 
 const styles = StyleSheet.create({
   card: { gap: 10, borderRadius: 20, padding: 18 },
+  embedded:{gap:12,paddingBottom:11},
   brandRow:{flexDirection:'row',alignItems:'center',gap:9},
   mark:{width:33,height:28,resizeMode:'contain'},
   input:{minHeight:48,borderWidth:1,borderRadius:11,paddingHorizontal:12,fontSize:16},

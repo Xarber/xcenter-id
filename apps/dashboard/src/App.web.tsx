@@ -158,6 +158,46 @@ function Intro({close}:{close:()=>void}){
 
 type SignInAction='signup'|'passkey'|'username-passkey'|'username'|'code';
 
+function SignInArt(){
+  return (
+      <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
+        <div className="xc-orbit-space"><div className="xc-constellation" aria-hidden="true">
+          <div className="xc-orbit xc-orbit-inner"/><div className="xc-orbit xc-orbit-outer"/>
+          <div className="xc-auth-mark"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/></div>
+          <div className="xc-orbit-track">
+            <div className="xc-service xc-service-mail"><Mail/></div>
+            <div className="xc-service xc-service-files"><FolderOpen/></div>
+            <div className="xc-service xc-service-places"><MapPin/></div>
+            <div className="xc-service xc-service-apps"><Grid2X2/></div>
+            <div className="xc-service xc-service-device"><Laptop/></div>
+            <div className="xc-service xc-service-lock"><LockKeyhole/></div>
+          </div>
+        </div></div>
+        <div className="xc-auth-caption"><p>{accountMessage('shTagline','One account for X-Center')}</p><span>{accountMessage('shTaglineDetail','Profile, devices, and apps in one place.')}</span></div>
+      </div>
+  );
+}
+
+// This page belongs to the provider web origin. Keep the system's credential
+// prompt and return URL intact, including for previously installed binaries.
+function SignInFrame({mobile,children}:{mobile:boolean;children:ReactNode}){
+  if(mobile)return <div className="xc-auth-night">
+    <main className="xc-mobile-signin">
+      <SignInArt/>
+      <section className="xc-card xc-auth-card">{children}</section>
+    </main>
+  </div>;
+  return <div className="xc-auth-night">
+    <div className="xc-auth">
+      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">{accountMessage('shDevDocs','Developer documentation')} <ArrowDownRight size={15}/></a></header>
+      <div className="xc-auth-grid xc-auth-night-grid">
+        <SignInArt/>
+        <div className="xc-card xc-auth-card">{children}</div>
+      </div>
+    </div>
+  </div>;
+}
+
 function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,checkIncoming,create,onAutofill,continuation,adding,previousAccounts,onError,onCancel}:{
   signup:boolean;pending:SignInAction|null;notice:string;authenticate:(username?:string)=>void;
   beginUsername:(username:string,method?:'code'|'incoming')=>Promise<{method:string;ticket?:string;canEmail?:boolean;canIncoming?:boolean;canPasskey?:boolean;emailLocked?:boolean;expires?:number;mailto?:string}|undefined>;
@@ -233,7 +273,8 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   const choose=previousAccounts.length>0&&!adding&&!signup&&(!continuation||!!appPath);
   const autofill=useRef<AbortController|null>(null);
   const completedAutofill=useEffectEvent(onAutofill);
-  const autofillAvailable=!isDesktopDashboard&&!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
+  const passkeyOnly=!!nativeCancel&&!signup&&!qr&&new URLSearchParams(location.search).get('passkey')==='1';
+  const autofillAvailable=!passkeyOnly&&!isDesktopDashboard&&!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
   useEffect(()=>{
     if(!autofillAvailable||!window.PublicKeyCredential?.parseRequestOptionsFromJSON)return;
     const request=new AbortController();
@@ -261,43 +302,39 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
     });
     return ()=>{request.abort();if(autofill.current===request)autofill.current=null;};
   },[adding,autofillAvailable,onError]);
-  return <div className="xc-auth-night">
-    <div className="xc-auth">
-      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">{accountMessage('shDevDocs','Developer documentation')} <ArrowDownRight size={15}/></a></header>
-      <div className="xc-auth-grid xc-auth-night-grid">
-      <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
-        <div className="xc-constellation" aria-hidden="true">
-          <div className="xc-orbit xc-orbit-inner"/><div className="xc-orbit xc-orbit-outer"/>
-          <div className="xc-auth-mark"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/></div>
-          <div className="xc-orbit-track">
-            <div className="xc-service xc-service-mail"><Mail/></div>
-            <div className="xc-service xc-service-files"><FolderOpen/></div>
-            <div className="xc-service xc-service-places"><MapPin/></div>
-            <div className="xc-service xc-service-apps"><Grid2X2/></div>
-            <div className="xc-service xc-service-device"><Laptop/></div>
-            <div className="xc-service xc-service-lock"><LockKeyhole/></div>
-          </div>
-        </div>
-        <div className="xc-auth-caption"><p>{accountMessage('shTagline','One account for X-Center')}</p><span>{accountMessage('shTaglineDetail','Profile, devices, and apps in one place.')}</span></div>
-      </div>
-      <div className="xc-card xc-auth-card">
-
+  if(passkeyOnly){
+    const who=/^[a-zA-Z0-9._-]{3,24}$/.test(username)?username:undefined;
+    return <SignInFrame mobile>
+      <h1>{accountMessage('shSignInTitle','Sign in to X-Center ID')}</h1>
+      {who&&<strong>@{who}</strong>}
+      <p>{accountMessage('pkHelp','Use a device passkey or physical security key to sign in.')}</p>
+      <button type="button" className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>usePasskey(who)}>
+        <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shPasskeySignIn','Sign in with a passkey')}
+      </button>
+      {notice&&<p role="alert" className="xc-notice">{notice}</p>}
+      {!busy&&<a href={nativeCancel} className="xc-button xc-full xc-native-cancel">{accountMessage('uiBackToSignIn','Back to sign-in')}</a>}
+    </SignInFrame>;
+  }
+  return <SignInFrame mobile={!!nativeCancel}>
         {app&&<div className="xc-auth-app">
           <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
           <span>{accountMessage('shSigningInto','Signing into')} <strong>{app.name}</strong></span>
         </div>}
-        <div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
+        {!nativeCancel&&<div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
           {adding&&<button type="button" className="xc-auth-back-account" aria-label={accountMessage('shCancelAdd','Cancel adding account')} title={accountMessage('shReturnActive','Return to active account')} disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}><ArrowLeft size={18}/><span className="xc-avatar">{previousAccounts.find(entry=>entry.current)?.hasPicture?<img alt="" src={'/account/switcher/avatar/'+previousAccounts.find(entry=>entry.current)?.slot}/>:<UserRound size={17}/>}</span></button>}
-        </div>
+        </div>}
         {browserSignIn?<SignInQr key="browser" continuation={continuation} browser={browserSignIn} back={()=>setBrowserSignIn(null)}/>:qr&&canUseQr&&!signup?<SignInQr key="qr" continuation={continuation} back={()=>setQr(false)}/>:<>
         {choose?<><h1>{accountMessage('shSelectAccount','Select an account')}</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
         <h1>{signup?accountMessage('shCreateTitle','Create your X-Center ID'):accountMessage('shSignInTitle','Sign in to X-Center ID')}</h1>
         {(signup||!offerPasskey&&!ticket)&&<p>{signup?accountMessage('shCreateHelp','Choose your username, then save a passkey for it.'):accountMessage('shSignInHelp','Use your username or sign in directly with a passkey.')}</p>}
         {signup ? <form onSubmit={event=>{event.preventDefault();if(browserPasskeys)setBrowserSignIn({username,signup:true});else create(username);}}>
-          <label>{accountMessage('shUsername','X-Center username')}<input name="username" autoComplete="username" spellCheck={false}
+          <label>{accountMessage('shUsername','X-Center username')}<input name="username" autoComplete="username" spellCheck={false} autoCapitalize="none"
+            placeholder={nativeCancel?accountMessage('shYourUsername','Your username'):undefined}
             pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} required value={username} onChange={event=>setUsername(event.target.value)}/></label>
           <button type="submit" className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>
-            <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shCreatePasskey','Choose username and create passkey')}<ArrowRight size={17}/>
+            <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):
+              nativeCancel?accountMessage('uiCreatePasskey','Create passkey'):accountMessage('shCreatePasskey','Choose username and create passkey')}
+            {!nativeCancel&&<ArrowRight size={17}/>}
           </button>
         </form> : <>
           {incoming?<div className="xc-stack">
@@ -349,7 +386,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
         {expired&&<p role="alert">{accountMessage('shExpiredHelp','This request expired. Choose another sign-in method or request a new code.')}</p>}
         {notice && <p className="xc-notice" role="alert">{notice}</p>}
         {!signup&&(ticket||emailLocked||notice)&&<a href={'mailto:support@'+identityDomain}>{accountMessage('shContactSupport','Contact support')}</a>}
-        {(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?accountMessage('shHaveAccount','Already have an account?'):accountMessage('shNewHere','New to X-Center?')}{' '}
+        {(!nativeCancel||!signup)&&(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?accountMessage('shHaveAccount','Already have an account?'):accountMessage('shNewHere','New to X-Center?')}{' '}
           <a href={(signup?'/signin':'/signup')+suffix}>{signup?accountMessage('shSignIn','Sign in'):accountMessage('shCreateAccount','Create an account')}</a></div>}
         </>}
         {!signup&&!ticket&&!offerPasskey&&canUseQr&&<button className="xc-button xc-secondary xc-full xc-auth-qr-action" type="button" disabled={busy} onClick={()=>{autofill.current?.abort();setQr(true);}}>
@@ -362,10 +399,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
           </button>
         </form>}
         {nativeCancel&&!busy&&<a href={nativeCancel} className="xc-button xc-secondary xc-full" onClick={()=>autofill.current?.abort()}>{accountMessage('cancel','Cancel')}</a>}
-      </div>
-    </div>
-    </div>
-  </div>;
+  </SignInFrame>;
 }
 
 type NamedPasskey = {id:string;label:string};
@@ -1145,7 +1179,7 @@ function AccountWebApp(){
     const state=params.get('state');
     const valid=!!challenge&&!!state&&
       nativeReturn.test(window.location.pathname+window.location.search);
-    return <div className="xc-setup"><Logo href="/"/><section className="xc-card xc-pad xc-stack">
+    return <SignInFrame mobile>
       <h1>{accountMessage('shDeviceSignIn','Sign in to X-Center ID on your device')}</h1>
       <div className="xc-native-consent-account"><small>{accountMessage('shSigningInAs','Signing in as')}</small><button className="xc-native-account-choice" aria-label={accountMessage('shSwitchAccount','Switch account')} onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
       {valid?<button className="xc-button xc-primary" disabled={busy} onClick={()=>{
@@ -1159,7 +1193,7 @@ function AccountWebApp(){
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
       {!busy&&<a className="xc-button xc-secondary" href={nativeSessionCancellation(continuation)??'/dashboard'}>{accountMessage('cancel','Cancel')}</a>}
       {notice&&<p role="alert">{notice}</p>}
-    </section></div>;
+    </SignInFrame>;
   }
   if(path==='reauth')return <main className="xc-setup"><Logo href="/"/><Reauthenticate
     request={new URLSearchParams(window.location.search).get('request')??undefined}

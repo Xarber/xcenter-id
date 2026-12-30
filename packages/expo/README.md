@@ -17,6 +17,8 @@ Handlers belong to the host application's approved OIDC adapter. Use a system au
 
 ## Native browser authorization
 
+The first-party dashboard uses two optional presentation props. `renderWelcome` receives the controlled username, change and submit handlers, busy and checking indicators and any error for the first step. `embedded` places the later steps inside an existing card. Existing callers keep the standalone layout. These props convey no authentication privileges. The dashboard's QR exchange must never be reused to sign users into a third-party app.
+
 ```ts
 import { authorizeNative } from '@authnjs/expo/authorize-native';
 

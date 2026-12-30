@@ -1673,3 +1673,24 @@ button.xc-now-playing:focus-visible {
 .xc-contact-choice[aria-pressed=true]{color:var(--blue);font-weight:650}
 .xc-contact-choice:active:not(:disabled){opacity:.7}
 @media (hover:hover) and (pointer:fine){.xc-contact-choice:enabled:hover{background:var(--soft)}}
+
+/* WebAuthn for a validated native callback, presented in the system sign-in sheet. */
+.xc-mobile-signin{min-height:100dvh;width:min(100%,520px);margin:auto;display:flex;flex-direction:column;padding:calc(12px + env(safe-area-inset-top)) 18px calc(12px + env(safe-area-inset-bottom))}
+.xc-mobile-signin .xc-auth-desktop-art{display:flex;flex:1 0 auto;align-items:center;justify-content:center;overflow:visible}
+.xc-orbit-space{display:contents}
+.xc-mobile-signin .xc-orbit-space{width:100%;min-height:140px;display:grid;place-items:center;flex:1 0 140px;container-type:size}
+.xc-mobile-signin .xc-constellation{width:min(100%,34dvh,410px);width:min(100%,100cqh,410px);margin:auto}
+.xc-mobile-signin .xc-auth-caption{padding:10px 0 28px;text-align:center}
+.xc-mobile-signin .xc-auth-caption p{font-size:1.625rem;line-height:1.15;letter-spacing:-.032em}
+.xc-mobile-signin .xc-auth-caption span{color:#ccd8ef;font-size:.94rem}
+.xc-mobile-signin .xc-auth-card{display:flex;flex-direction:column;gap:12px;padding:23px 21px 17px;border-radius:26px}
+.xc-mobile-signin .xc-auth-card h1{margin:0;font-size:1.5rem;line-height:1.18;letter-spacing:-.032em}
+.xc-mobile-signin .xc-auth-card p{margin:0;font-size:.94rem;line-height:1.4}
+.xc-mobile-signin .xc-auth-card form,.xc-mobile-signin .xc-auth-card>p+.xc-full{margin-top:5px}
+.xc-mobile-signin .xc-button,.xc-mobile-signin input{min-height:48px;border-radius:13px}
+.xc-mobile-signin .xc-native-cancel{color:var(--blue)}
+@media(max-height:600px){
+  .xc-mobile-signin .xc-orbit-space{min-height:106px;flex-basis:106px}
+  .xc-mobile-signin .xc-auth-caption{padding:6px 0 16px}
+  .xc-mobile-signin .xc-auth-caption p{font-size:1.375rem}
+}

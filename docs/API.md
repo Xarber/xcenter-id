@@ -62,6 +62,16 @@ For folder deletion, the current dashboard sends `DELETE /account/files/folders/
 
 The signed-in browser can start a second login or signup by including `addAccount: true` and the first-party request header in both phases. The passkey challenge and any emailed code are bound to the current browser session. Successful sign-in parks the previous session within the existing three-account cap.
 
+### First-party device sign-in
+
+`POST /account/native/qr` is a private dashboard endpoint. It belongs to the identity service, outside the delegated app SDK. The native account manager sends JSON without cookies or a bearer token. A browser origin is rejected. All responses are non-cacheable.
+
+- `action: "start"` takes the base64url SHA-256 `challenge` of an in-memory random verifier. The response has `state: "waiting"`, an opaque `request`, a six-digit `code` string, a PNG data URI in `image`, and `expires` in Unix milliseconds. The approval lasts at most three minutes.
+- `check`, `cancel` and `finish` each require the private request handle and original verifier. A separate signed-in user action through the device review or account approval route is required. A check may return `waiting`, `ready`, `denied` or `expired`. Cancellation consumes the request.
+- Only a successful `finish` returns `state: "complete"` with an independent native session token. The original signed-in session must still be valid. Restart after a failed final handoff. Never treat approval as proof of recent passkey authentication.
+
+Registered apps continue to use delegated authorization and their own device grants. See [the security model](SECURITY.md#device-approval-for-the-first-party-mobile-dashboard).
+
 ### Administration list pagination
 
 `GET /account/admin/accounts?page=2&size=25&q=example` requires a recent administrator session and returns `{accounts,total,page}`. Sizes are 10, 25, 50 and 100. The optional filter matches part of a username, ignoring case. Out-of-range page numbers select the last available page. Older clients that omit paging fields still receive the previous capped response.

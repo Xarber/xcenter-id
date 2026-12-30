@@ -30,7 +30,11 @@ The file browser supports nested folders, breadcrumb navigation and uploads into
 
 ## Native account manager
 
-The mobile app keeps its session in Expo SecureStore. Account controls call the account APIs from the native app. Passkey authentication opens the system authentication browser and returns a one-time code bound to the app's verifier and state. Account management credentials never appear in the return URL. Passkey enrollment uses the secure browser. Username sign-in checks the account and offers an email code when a verified address and configured mail transport are available. The app itself accepts the code. Sign-in without email uses a passkey.
+The first sign-in and Add another account use `MobileLogin` in `apps/dashboard/src/MobileWelcome.tsx`. The desktop orbit and tagline sit above a bottom card. The orbit contracts while typing, pauses in the background and respects reduced motion. The initial username field, Continue and icon shortcuts lead to method selection, verification or device approval inside the same card. The server chooses which email sign-in methods are available. A single available method starts directly. Canceling a second login leaves the existing account selected.
+
+The mobile app keeps its session in Expo SecureStore. Account controls call the account APIs directly. Passkeys use the system authentication sheet at the identity provider. The validated native return route gets matching artwork and a single passkey action. A one-time code binds the callback to the app's verifier and state. Account management credentials never appear in the return URL.
+
+Choose the QR shortcut to see the image and six digits directly in the app. On a device already signed in, open Devices, scan or enter the code, review the account and approve. The requesting device opens that account without starting a browser session. Back abandons the request and a new code is required after expiry. Registration and sensitive account actions still use passkeys. See the [approval boundaries](SECURITY.md#device-approval-for-the-first-party-mobile-dashboard).
 
 Data Usage separates files, account information, security metadata, app data, and mail. It counts account-owned logical bytes and excludes shared SQLite page overhead. The reported storage limit gates file uploads. Mail retains its separate mailbox quota.
 

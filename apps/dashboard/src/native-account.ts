@@ -126,25 +126,32 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
 }
 
 const randomSecret=()=>btoa(String.fromCharCode(...Crypto.getRandomBytes(32))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+export async function nativeSignInProof(){
+  const verifier=randomSecret();
+  const base64=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,verifier,{encoding:Crypto.CryptoEncoding.BASE64});
+  const challenge=base64.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+  return {verifier,challenge};
+}
 export async function nativePasskeySession(
   signUp=false,
   adding=false,
-  qr=false,
   username?:string,
   callbackScheme:NativeCallbackScheme=defaultCallbackScheme
 ) {
   const returnTo=nativeCallbackURL('session',callbackScheme);
-  const verifier=randomSecret();
+  const {verifier,challenge}=await nativeSignInProof();
   const state=randomSecret();
-  const base64=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,verifier,{encoding:Crypto.CryptoEncoding.BASE64});
-  const challenge=base64.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
   const params=new URLSearchParams({challenge,state});
 
   // Omit the new parameter for legacy compatibility.
   if(callbackScheme===publicCallbackScheme)
     params.set('callback_scheme',callbackScheme);
   const next='/native-session?'+params;
-  const result=await openAuthSessionAsync(accountHost+(signUp?'/signup':'/signin')+'?continue='+encodeURIComponent(next)+(adding||qr||username?'&addAccount=1':'')+(qr?'&qr=1':'')+(username?'&username='+encodeURIComponent(username):''),returnTo);
+  const query=new URLSearchParams({continue:next});
+  if(adding||username||signUp)query.set('addAccount','1');
+  if(!signUp)query.set('passkey','1');
+  if(username)query.set('username',username);
+  const result=await openAuthSessionAsync(accountHost+(signUp?'/signup':'/signin')+'?'+query,returnTo);
   if(result.type!=='success')return null;
   const callback=parseNativeCallback(
     result.url,'session',callbackScheme
