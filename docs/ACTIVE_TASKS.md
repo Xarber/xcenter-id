@@ -2,9 +2,9 @@
 
 Updated 30 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
-## Production and builds · 29 December 2026
+## Production and builds · 30 December 2026
 
-**Production web and API are on 1.18.0** at `27fd60e` with [1.17.0](reports/preview-74-2026-12-28.md) at `d7e2db7` running for rollback. [Build 75 evidence](reports/preview-75-2026-12-29.md) · [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52467846185) · [Desktop](https://github.com/Xarber/xcenter-id/actions/runs/52467846113) · [Quality](https://github.com/Xarber/xcenter-id/actions/runs/52467846030). Installer previews, stable releases and signed OTA activation remain separate.
+**Production web is on 1.18.0** at `27fd60e` with the required [API encryption adapter](reports/required-encryption-2026-12-30.md) from `8c4775d`. The unkeyed 1.17.0 rollback is stopped. Keep this compatible pair as the recovery deployment for the next release. [Build 75 evidence](reports/preview-75-2026-12-29.md) · [Mobile](https://github.com/Xarber/xcenter-id/actions/runs/52467846185) · [Desktop](https://github.com/Xarber/xcenter-id/actions/runs/52467846113) · [Quality](https://github.com/Xarber/xcenter-id/actions/runs/52467846030). Installer previews, stable releases and signed OTA activation remain separate.
 
 **The older 1.12.0 build candidate is incomplete.** [Run 51364722367](https://github.com/Xarber/xcenter-id/actions/runs/51364722367) at `1e34172` ended failed on attempt 3: its iOS device job was cancelled and the release candidate/signing jobs were skipped. Do not cut over from it. Its successful platform artifacts do not contain the newer `testing` changes.
 
@@ -159,3 +159,5 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-387 · Offline continuity on testing.** [Browser results and native safeguards](reports/continuity-2026-12-30.md). Repaired a stale copy after a second edit and preserved ordinary reader context across access changes. Check signed-in native builds on isolated devices, including reconnect, protected folders and account changes. Keep OTA and protection deployment checks open.
 
 **AUTHN-387 / 388 · 30 December · Trusted-device handoff and backup reconciliation.** Native Sign In & Security uses a one-use challenge with a recently confirmed account and the compiled host. Four coordinator cases, two API cases, the iOS Swift and Android Java host checks and the four-format receipt checks passed. The Expo bridge and hardware proof remain separate checks. 76 verified application-encrypted historical archives include 68 older backups and eight other groups. Four recent originals remain until a fresh encrypted production backup passes. No filesystem configuration changed.
+
+**AUTHN-388 / 389 · Production maintenance verified · 30 December 2026.** [Migration and restore report](reports/required-encryption-2026-12-30.md#production-activation--30-december-2026-1204-utc). The web release stays on 1.18.0 while the API and mail services use the encrypted adapter and service export controls from 8c4775d. The previous unkeyed deployment cannot be used for rollback. Browser and native labeling ship with 387. No personal School Manager data was used for functional tests.
