@@ -10,6 +10,8 @@ const [platform,destination]=process.argv.slice(2);
 
 assert.ok(['ios','android'].includes(platform));
 assert.ok(destination);
+assert.ok(!process.env.EXPO_UPDATES_FINGERPRINT_OVERRIDE,
+  'Release builds must compute the Expo fingerprint from source');
 
 const root=resolve(import.meta.dirname,'..');
 
@@ -45,6 +47,12 @@ assert.ok(
 );
 
 const nativeInputs=[];
+assert.equal(result.workflow,'managed');
+const moduleSource=result.fingerprintSources.find(
+  source=>source.type==='dir'&&source.filePath==='modules/xid-file-drop/'+platform
+);
+assert.ok(moduleSource?.hash,'Missing platform-specific X-Center native module');
+nativeInputs.push({path:moduleSource.filePath,hash:moduleSource.hash});
 
 for(const required of fingerprintConfig.extraSources){
   const found=result.fingerprintSources.find(
@@ -84,6 +92,7 @@ const receipt={
   revision,
   runtimeVersion:result.runtimeVersion,
   workflow:result.workflow,
+  requireManagedRuntime:true,
   nativeInputs,
   certificateSha256:createHash('sha256')
     .update(

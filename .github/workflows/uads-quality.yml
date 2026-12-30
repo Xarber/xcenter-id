@@ -133,6 +133,7 @@ jobs:
           python3 deploy/xcenter/backup/verify-snapshot.test.py
           bash -n deploy/xcenter/backup/xcenter-id-backup
           python3 apps/dashboard/scripts/verify-mobile-signing-revision.test.py
+          python3 apps/dashboard/scripts/verify-mobile-artifact.test.py
           bash -n scripts/publish-nightly.sh
           bash -n scripts/plan-production-deployment.sh
           bash -n deploy/xcenter/production-readiness.sh

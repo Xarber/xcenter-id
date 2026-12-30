@@ -212,6 +212,20 @@ assert re.fullmatch(
     r"[a-f0-9]{40,64}", observed
 )
 
+if bind_compiled or expected.get("requireManagedRuntime") is True:
+    # Check what actually shipped, independently of the prebuild calculation.
+    # Previously released binaries can still be audited with their own receipts.
+    assert expected.get("requireManagedRuntime") is True
+    assert observed == managed_runtime, (
+        "Expo runtime differs from the verified native source fingerprint",
+        platform, managed_runtime, observed
+    )
+    assert any(
+        entry["path"] == f"modules/xid-file-drop/{platform}"
+        and re.fullmatch(r"[a-f0-9]{40,64}", entry["hash"])
+        for entry in expected["nativeInputs"]
+    ), "Missing native module fingerprint"
+
 if not bind_compiled:
     assert observed == runtime, (
         "Compiled artifact runtime changed",

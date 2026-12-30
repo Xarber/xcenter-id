@@ -6,6 +6,10 @@ permissions:
   contents: read
 env:
   EXPO_PUBLIC_XID_REVISION: ${{ github.sha }}
+  # Resolve from the locked native inputs, including our Expo modules, on
+  # every build. Generated Pods, Xcode project IDs and Gradle intermediates
+  # must not give the same sources a different OTA contract.
+  EXPO_UPDATES_WORKFLOW_OVERRIDE: managed
 concurrency:
   group: native-preview-${{ github.ref }}
   cancel-in-progress: false

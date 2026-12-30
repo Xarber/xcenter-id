@@ -152,6 +152,9 @@ def verify_build(platform, target, artifact_name):
         receipt["managedRuntimeVersion"] ==
         receipt["runtimeVersion"]
     )
+    if os.environ.get("XID_PRODUCTION_RELEASE_RUN") == "1":
+        assert receipt.get("requireManagedRuntime") is True
+        assert receipt["managedRuntimeMatches"] is True
     assert receipt["publicationAuthorized"] is False
 
     assert receipt["runtimeVersion"] == \
