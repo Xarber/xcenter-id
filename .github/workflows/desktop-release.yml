@@ -234,8 +234,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: macOS Apple Silicon, runner: macos-26, args: '--mac dmg --arm64', artifact: mac-arm64}
-          - {label: macOS Intel, runner: macos-26, args: '--mac dmg --x64', artifact: mac-x64}
+          - {label: macOS Apple Silicon, runner: macos-26-intel, args: '--mac dmg --arm64', artifact: mac-arm64}
+          - {label: macOS Intel, runner: macos-26-intel, args: '--mac dmg --x64', artifact: mac-x64}
           - {label: Windows, runner: windows-latest, args: '--win nsis --x64', artifact: windows-x64}
           - {label: Linux, runner: ubuntu-24.04, args: '--linux AppImage deb --x64', artifact: linux-x64}
     defaults:
@@ -321,6 +321,10 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             bundles=(mac*/*.app)
             test "${#bundles[@]}" -eq 1
+            arch=arm64
+            if [[ "${{ matrix.artifact }}" == mac-x64 ]]; then arch=x86_64; fi
+            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${bundles[0]}/Contents/Info.plist")
+            xcrun lipo -verify_arch "$arch" "${bundles[0]}/Contents/MacOS/$executable"
             codesign --verify --deep --strict "${bundles[0]}"
           fi
           if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi

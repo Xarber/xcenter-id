@@ -145,7 +145,7 @@ jobs:
   desktop-runtime:
     # Exercise Electron from the existing dependency lock, without packaging an installer.
     if: github.event_name == 'workflow_dispatch' && github.workflow == 'UADS source quality'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 8
     defaults:
       run:

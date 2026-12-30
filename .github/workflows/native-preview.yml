@@ -19,7 +19,9 @@ jobs:
       fail-fast: false
       matrix:
         target: [device, simulator]
-    runs-on: macos-26
+    # Keep the target independent of runner architecture. GitHub's arm64
+    # queue can cancel an unassigned job before it starts a single step.
+    runs-on: macos-26-intel
     defaults:
       run:
         working-directory: apps/dashboard
@@ -79,9 +81,11 @@ jobs:
           fi
           xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release \
             -destination "$destination" -derivedDataPath "$RUNNER_TEMP/xcenter-id-ios" \
-            XID_BINARY_REVISION="$GITHUB_SHA" "${signing[@]}" build
+            ARCHS=arm64 ONLY_ACTIVE_ARCH=NO XID_BINARY_REVISION="$GITHUB_SHA" "${signing[@]}" build
           product=$(find "$RUNNER_TEMP/xcenter-id-ios/Build/Products" -maxdepth 2 -name '*.app' -print -quit)
           test -d "$product"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$product/Info.plist")
+          xcrun lipo -verify_arch arm64 "$product/$executable"
           expected_icon="$(node -p 'require("node:path").basename(require("./app.json").expo.ios.icon, ".icon")')"
           compiled_icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$product/Info.plist")"
           test "$compiled_icon" = "$expected_icon"
