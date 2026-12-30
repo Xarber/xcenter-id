@@ -33,7 +33,17 @@ function replace(text,old,next){
   return text.replace(old,next);
 }
 
-if(!source.includes('XID_BOOKMARK_HANDOFF_V1')){
+// The final direct upload patch replaces the failure handler up to the
+// bookmark function, including its marker. Recognize that exact output on
+// a repeated local prebuild without accepting a partially prepared template.
+const directUpload = source.includes('XID_DIRECT_SHARE_UPLOAD_V1');
+if (directUpload) {
+  for (const anchor of ['private func xidPrepareBookmark(', 'return xidAuthorizedShareGroup(',
+    'XID_SHARE_HANDOFF_V2', 'XID_ATOMIC_SHARE_PAYLOAD_V3']) {
+    assert.equal(source.split(anchor).length, 2, 'Incomplete direct share template: ' + anchor);
+  }
+}
+if(!directUpload && !source.includes('XID_BOOKMARK_HANDOFF_V1')){
   assert.ok(
     source.includes('XID_MEDIA_PROVIDER_FALLBACK_V2')
   );
