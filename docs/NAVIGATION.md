@@ -1,5 +1,7 @@
 # Navigation and preferences
 
+On Android, the native tab host draws its bar over the screen. Each tab wraps its stack in the bottom interface inset from React Native Screens 4.31.0. The host measures the bar, including its system margin, and reports zero when a fullscreen file preview hides it. Keep this wrapper at the tab boundary so both root and pushed screens can scroll to their last action. The drawer, standalone sheets and iOS scroll insets stay independent. The wrapper uses the library’s experimental export. Check this API whenever upgrading React Native Screens.
+
 Home, Devices, Apps, Files and Mail are the five main tabs. The sidebar includes Calendar, Contacts and the other detailed pages. Administration appears only for administrators. Native uses a drawer and system tabs. The web and desktop dashboard use a floating tab bar and a sidebar that becomes a drawer at 900 px. Navigation resets temporary Developer Options access. Native foreground refresh and ordinary web navigation pick up current administrator permissions without requiring a new login.
 
 On a signed-in web section the sidebar loads saved account choices on demand. Each opening requests current browser slots. Closing aborts that read and discards the choices. Escape closes the account list before the drawer and returns focus to the account button. Sign-in, adding an account and browser approvals can request the choices up front. The API still checks the session on every switch. These cards are never part of offline data.

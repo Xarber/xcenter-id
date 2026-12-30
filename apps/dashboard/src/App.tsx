@@ -54,6 +54,7 @@ import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useReducer, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
+import { SafeAreaView as ScreenSafeArea } from 'react-native-screens/experimental';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import DrawerLayout, { DrawerPosition, DrawerType, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -1153,7 +1154,7 @@ function NativeAccount() {
         normal:{tabBarItemIconColor:colors.muted,tabBarItemTitleFontColor:colors.muted},
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
-    >{id==='files'&&account&&token
+    ><TabViewport>{id==='files'&&account&&token
       ?<NativeFileStack key={account.id}
       offline={!!offline}
       resumedEdits={resumedEdits}
@@ -1192,7 +1193,7 @@ function NativeAccount() {
           index===navigation.stacks[id].length-1,
         index>0
       )}
-      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>
+      </ScreenStackItem>)}</ScreenStack>}</TabViewport></Tabs.Screen>)}</Tabs.Host>
       :signedOut&&!stored.length?loginPanel(false):renderBody()}
     {addingLogin&&<Modal visible animationType={reducedMotion?'none':'slide'} onRequestClose={cancelAdd}>
       <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:'#101c36'}}>
@@ -1241,6 +1242,15 @@ function NativeAccount() {
 export default function App(){
   useEffect(()=>{clearInterruptedPhotoImports();},[]);
   return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><UpdateProvider><NativeAccount/></UpdateProvider></SafeAreaProvider></GestureHandlerRootView>;
+}
+
+// Android's tab host overlays its screens and reports the measured bar as an
+// interface inset. It drops to zero for a fullscreen viewer. The outer shell
+// already handles the system edges and iOS adjusts its scroll views natively.
+function TabViewport({children}:{children:React.ReactNode}){
+  return Platform.OS==='android'
+    ?<ScreenSafeArea edges={{bottom:true}} insetType="interface">{children}</ScreenSafeArea>
+    :<>{children}</>;
 }
 
 const styles=StyleSheet.create({

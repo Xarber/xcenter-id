@@ -161,6 +161,10 @@ Use two disposable accounts with distinct folders, an ordinary album, a secure f
 
 Record whether the client used a bundled release or a development host with a loopback connection. Rechecking access can dismiss the file preview on reconnect. Check the restored folder and saved edit separately.
 
+### Android tab clearance
+
+In the disposable emulator, open a long notification in Mail and scroll to the end. Tap **Show plain text** and switch back. The last action should sit above Mail in the tab bar, including after an offline restart. With the Android accessibility hierarchy, compare the bottom of the main scroll view to the top of the selected tab. They should meet. Repeat with gestures and three-button navigation, then in landscape at 130% text size. Check the last Inbox row too. Open a photo in Files, verify the tab bar and its space disappear, go back and return to Mail. The message should retain its scroll position.
+
 ### Temporary storage and concurrent writes
 
 Run `node scripts/check-offline-browser.mjs` from the dashboard with an installed Chrome. The isolated test makes IndexedDB reject Blob writes, checks a three-file save and offline readback, simulates a failed replacement, and asserts that oversized fallback files never request their body. Then it exercises normal Blob storage, including a 33 MiB download. Also check a fresh persistent and temporary WebKit store. Confirm a denied key store never results in a plaintext copy.
