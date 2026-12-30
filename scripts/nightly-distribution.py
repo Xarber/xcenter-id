@@ -19,8 +19,8 @@ def inspect(candidate_dir, aapt, apksigner, repository, channel="nightly"):
     candidate = json.loads((candidate_dir / "candidate.json").read_text())
     version = candidate["version"]
     revision = candidate["revision"]
-    apk = candidate_dir / f"AuthNJS-v{version}-android-universal.apk"
-    ipa = candidate_dir / f"AuthNJS-v{version}-ios-unsigned.ipa"
+    apk = candidate_dir / f"xcenter-id-v{version}-android-universal.apk"
+    ipa = candidate_dir / f"xcenter-id-v{version}-ios-unsigned.ipa"
 
     badging = subprocess.check_output([aapt, "dump", "badging", str(apk)], text=True)
     package = re.search(
@@ -36,9 +36,15 @@ def inspect(candidate_dir, aapt, apksigner, repository, channel="nightly"):
     certificates = subprocess.check_output(
         [apksigner, "verify", "--print-certs", str(apk)], text=True
     )
-    fingerprints = re.findall(r"^Signer #[0-9]+ certificate SHA-256 digest: ([0-9a-f]+)$",
-                              certificates, re.MULTILINE)
-    if fingerprints != [ANDROID_SIGNER]:
+    # Build Tools 37 prefixes the active signing scheme. Older versions
+    # enumerate signers instead. Preserve the one-certificate requirement
+    # and fail closed on additional, malformed or unfamiliar signer records.
+    rows = [line for line in certificates.splitlines() if "certificate SHA-256 digest:" in line]
+    certificate = re.compile(
+        r"(?:Signer #1|V3\.[01] Signer:) certificate SHA-256 digest: ([0-9a-f]{64})"
+    )
+    match = certificate.fullmatch(rows[0]) if len(rows) == 1 else None
+    if not match or match[1] != ANDROID_SIGNER:
         raise ValueError("Unexpected Android release signing identity")
 
     with zipfile.ZipFile(ipa) as archive:

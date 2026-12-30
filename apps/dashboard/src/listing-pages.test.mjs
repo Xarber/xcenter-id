@@ -2,7 +2,18 @@
 import {test} from 'node:test';
 import {randomUUID,randomBytes} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {listingPageChars,readListing,writeListing,webListing,isDirectoryListing} from './listing-pages.ts';
+import {listingPageChars,readListing,writeListing,webListing,isDirectoryListing,isEditJournal,isEditPath} from './listing-pages.ts';
+
+test('all edit journals use the edit cap and conflict protection without expanding other cache paths',()=>{
+  for(const kind of ['edits','contacts','calendar','mail-drafts','reminders']){
+    const id='pending-'+kind+'-v1';
+    assert.ok(isEditJournal(id)&&isEditPath('outbox/'+id));
+    for(const prefix of ['screen/','outbox/cache/','/outbox/',''])assert.equal(isEditPath(prefix+id),false);
+  }
+  for(const key of ['pending-uploads-v1','pending-reminders-v1/abc','pending-mail-v1','pending-reminders-v2']){
+    assert.equal(isEditPath('outbox/'+key),false);
+  }
+});
 
 const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
 async function open(data,additionalData){

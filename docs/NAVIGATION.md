@@ -1,6 +1,10 @@
 # Navigation and preferences
 
-The account manager groups its main screens as Account, Apps and Settings, with Admin present only for an administrator. All detailed pages remain available in the sidebar. Native uses a drawer and bottom tabs; web keeps a desktop sidebar and uses a drawer plus bottom bar at compact widths. Normal account/app navigation resets temporary Developer Options access. Native foreground refresh and ordinary web navigation pick up current administrator permissions without requiring a new login.
+Home, Devices, Apps, Files and Mail are the five main tabs. The sidebar includes Calendar, Contacts and the other detailed pages. Administration appears only for administrators. Native uses a drawer and system tabs. The web and desktop dashboard use a floating tab bar and a sidebar that becomes a drawer at 900 px. Navigation resets temporary Developer Options access. Native foreground refresh and ordinary web navigation pick up current administrator permissions without requiring a new login.
+
+On a signed-in web section the sidebar loads saved account choices on demand. Each opening requests current browser slots. Closing aborts that read and discards the choices. Escape closes the account list before the drawer and returns focus to the account button. Sign-in, adding an account and browser approvals can request the choices up front. The API still checks the session on every switch. These cards are never part of offline data.
+
+The web tab bar and account menu use an opaque surface unless the browser explicitly supports both transparency and standard contrast. Reduced motion disables their animations. During refresh an indicator in the toolbar announces progress without moving the page heading.
 
 Settings includes persistent language, system/light/dark theme, introduction, support and developer documentation. The shared preference schema lives in `src/preferences.ts`; web uses browser storage and native uses AsyncStorage. Browser settings failure falls back to system preferences. Language selection uses the existing six-language catalog, whose remaining untranslated copy stays documented as outstanding localization rather than claiming full translation.
 

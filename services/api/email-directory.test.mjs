@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {mkdtempSync,readFileSync,rmSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -134,7 +134,8 @@ test('all seven legacy reference tables stage together, the source stays unchang
   assert.equal(emailDirectory(db,key).sealed,false);
   db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
   const original=readFileSync(database);
-  assert.ok(original.includes(address));
+  assert.equal(original.includes(address),false);
+  assert.equal(db.prepare('SELECT address FROM verified_emails WHERE owner=?').get('one').address,address);
   const first=(await stageMetadata(database,join(root,'one'),profileKey,settings));
   assert.equal(first.emailAddresses,tables.length);
   assert.deepEqual(original,readFileSync(database));

@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,scryptSync,createHmac} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {openSecureFolders} from './secure-folders.mjs';
 import {CredentialWorkBusy,deriveCredential} from './internet-credential-work.mjs';
 

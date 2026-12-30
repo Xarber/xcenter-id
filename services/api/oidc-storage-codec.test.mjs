@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {existsSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -61,7 +61,9 @@ test('staging a legacy store preserves device approvals, revocation, grant copie
   await new Old('RefreshToken').upsert(id,{grantId},100);
   await new Old('RefreshToken').consume(id);
   const before=readFileSync(db);
-  assert.ok(before.includes(id));
+  assert.equal(before.includes(id),false);
+  const oldReader=new DatabaseSync(db,{readOnly:true});
+  try{assert.ok(oldReader.prepare('SELECT 1 FROM oidc_objects WHERE id=?').get(id));}finally{oldReader.close();}
   assert.deepEqual(stageOidcLookups(db,stage,key),{verified:5});
   assert.deepEqual(readFileSync(db),before);
   assert.equal((await new Old('DeviceCode').findByUserCode(userCode)).uid,uid);

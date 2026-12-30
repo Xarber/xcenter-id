@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createAdminSearch } from './admin-search.mjs';
+import { collectPage,createAdminSearch } from './admin-search.mjs';
 import {openRegistry} from './registry.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 
 test('only a confirmed administrator can search and page grouped results',async()=>{
   const users=Array.from({length:25},(_,index)=>({id:String(index),title:'Fixture'}));
@@ -15,7 +15,7 @@ test('only a confirmed administrator can search and page grouped results',async(
     accounts:{
       adminStatus:(req,write)=>write&&!req.headers.origin?403:status,
       current:()=>({hash:'synthetic-session'}),
-      searchAdminUsers:query=>{assert.equal(query,'fixture');searched++;return users;},
+      searchAdminUserPage:(query,_,page,size)=>{assert.equal(query,'fixture');searched++;return collectPage(users,page,size);},
       searchAdminUsernameChanges:()=>[],
     },
     registry:{searchAdminApps:()=>[],searchAdminDevelopers:()=>[]},
@@ -46,6 +46,9 @@ test('streams page boundaries, clamps exactly and discards results if admin righ
   let allowed=true,revoking=false,scanned=0;
   const search=createAdminSearch({accounts:{
     adminStatus:()=>allowed?200:403,current:()=>({hash:'session'}),
+    searchAdminUserPage(query,aborted,page,size){
+      return collectPage(this.searchAdminUsers(query,aborted),page,size);
+    },
     async *searchAdminUsers(query,aborted){
       for(let i=0;i<30;i++){
         if(revoking&&i===5)allowed=false;

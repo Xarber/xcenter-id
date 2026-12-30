@@ -1,12 +1,13 @@
 import {accountMetadata} from './account-metadata.mjs';
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
+import {stageDavResources} from './dav-resources.mjs';
 import {once} from 'node:events';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {test} from 'node:test';
 import {openMailCredentials} from './mail-credentials.mjs';
 import {openDavAccounts} from './dav-accounts.mjs';
@@ -26,7 +27,8 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   const credentials=openMailCredentials(database,accountMetadata(randomBytes(32)));
   const a=credentials.create('a','Phone');
   const b=credentials.create('b','Laptop');
-  const dav=createHostedDav({database,key:randomBytes(32)});
+  const davKey=randomBytes(32);
+  const dav=createHostedDav({database,key:davKey});
   const server=createServer((req,res)=>void dav.handle(req,res,req.url).catch(()=>res.writeHead(500).end()));
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
@@ -298,6 +300,31 @@ test('hosted DAV discovers collections, isolates owners and shares revocable app
   assert.match(await unsupported.text(),/supported-filter/);
   const card='BEGIN:VCARD\r\nVERSION:3.0\r\nUID:card\r\nFN:Alice\r\nEND:VCARD\r\n';
   assert.equal((await call('/dav/contacts/default/card.vcf','PUT',a,'alice',card,{'Content-Type':'text/vcard'})).status,201);
+  await t.test('a CardDAV client can finish a pending edit with the same validator after offline staging',async()=>{
+    const path='/dav/contacts/default/card.vcf';
+    const initial=await (await call(path,'GET')).text();
+    const legacy='"'+createHash('sha256').update(initial).digest('hex')+'"';
+    assert.equal(db.prepare("UPDATE hosted_dav_objects SET tag=? WHERE owner='a' AND kind='contacts'").run(legacy).changes,1);
+    const prior=(await call(path,'HEAD')).headers.get('etag');
+    assert.equal(prior,legacy);
+    const history=()=>db.prepare('SELECT seq,token FROM hosted_dav_changes ORDER BY seq').all();
+    const before=history();
+    db.exec('BEGIN');
+    assert.equal(stageDavResources(db,davKey,{sealTags:true}).tags,1);
+    db.exec('COMMIT');
+    assert.deepEqual(history(),before);
+    assert.equal((await call(path,'GET',a,'alice',undefined,{'If-None-Match':prior})).status,304);
+    const update=(body,tag)=>call(path,'PUT',a,'alice',body,{'Content-Type':'text/vcard','If-Match':tag});
+    assert.equal((await update(card,prior)).headers.get('etag'),prior);
+    assert.deepEqual(history(),before);
+    const saved=await update(card.replace('FN:Alice','FN:Edited'),prior);
+    assert.equal(saved.status,204);
+    const revision=saved.headers.get('etag');
+    assert.ok(revision&&revision!==prior);
+    assert.equal((await update(card,prior)).status,412);
+    assert.equal((await update(card,revision)).status,204);
+    assert.notEqual((await call(path,'HEAD')).headers.get('etag'),prior);
+  });
   assert.equal(dav.dashboard('a','calendar')[0].title,'Lunch');
   assert.equal(dav.dashboard('a','contacts')[0].title,'Alice');
   await t.test('batch reports use direct paths and return one status per requested object',async()=>{

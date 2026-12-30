@@ -1,6 +1,6 @@
 import {useEffect,useState} from 'react';
 import {api} from './web-account';
-import {loadPhotoPreview} from './photo-preview';
+import {loadPhotoPreview,rememberPhoto,type PhotoCache} from './photo-preview';
 
 export type WebPhotoRendition={
   preview:string;
@@ -9,38 +9,7 @@ export type WebPhotoRendition={
   location?:string;
 };
 
-export type WebPhotoCache=Map<string,WebPhotoRendition>;
-
-const maxEntries=6;
-const maxEncodedCharacters=16*1024*1024;
-
-function remember(
-  cache:WebPhotoCache,
-  key:string,
-  value:WebPhotoRendition
-){
-  if(value.preview.length>maxEncodedCharacters)return;
-
-  cache.delete(key);
-  cache.set(key,value);
-
-  let total=0;
-
-  for(const entry of cache.values())
-    total+=entry.preview.length;
-
-  while(
-    cache.size>maxEntries||
-    total>maxEncodedCharacters
-  ){
-    const oldest=cache.keys().next().value;
-
-    if(oldest===undefined)break;
-
-    total-=cache.get(oldest)?.preview.length??0;
-    cache.delete(oldest);
-  }
-}
+export type WebPhotoCache=PhotoCache<WebPhotoRendition>;
 
 export function useWebPhotoRendition(
   id:string,
@@ -56,7 +25,7 @@ export function useWebPhotoRendition(
     rendition:WebPhotoRendition;
   }|null>(null);
 
-  const cached=cache?.get(key);
+  const cached=skip?undefined:cache?.get(key);
 
   const rendition=cached??(
     record?.key===key&&record.cache===cache
@@ -65,7 +34,11 @@ export function useWebPhotoRendition(
   );
 
   useEffect(()=>{
-    if(skip)return;
+    if(skip){
+      // Scrolling through thousands of tiles must not pin every decoded image.
+      if(!full)setRecord(null);
+      return;
+    }
     const controller=new AbortController();
 
     const available=cache?.get(key);
@@ -105,7 +78,7 @@ export function useWebPhotoRendition(
           ?result.location:undefined
       };
 
-      if(cache)remember(cache,key,next);
+      if(cache)rememberPhoto(cache,key,next);
 
       setRecord({
         key,cache,rendition:next
@@ -115,5 +88,5 @@ export function useWebPhotoRendition(
     return ()=>controller.abort();
   },[id,full,cache,key,skip]);
 
-  return rendition;
+  return skip?null:rendition;
 }

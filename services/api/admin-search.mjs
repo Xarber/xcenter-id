@@ -7,15 +7,21 @@ export const matchAdminQuery=(query,...values)=>values.some(value=>typeof value=
 
 // Clamp oversized page numbers to the last page, without collecting the entire
 // directory. Never hold an SQLite iterator or a write transaction over a yield.
-async function collectPage(entries,page,size){
+export function pageBuffer(page,size){
   let total=0,current=1,items=[],requested;
-  for await(const entry of entries){
+  function add(entry){
     if(items.length===size){items=[];current++;}
     items.push(entry);
     if(current===page)requested=items;
     total++;
   }
-  return {total,page:Math.min(page,current),items:requested??items};
+  return {add,result:()=>({total,page:Math.min(page,current),items:requested??items})};
+}
+
+export async function collectPage(entries,page,size){
+  const buffer=pageBuffer(page,size);
+  for await(const entry of entries)buffer.add(entry);
+  return buffer.result();
 }
 
 export async function nextSearchBatch(aborted){
@@ -48,18 +54,18 @@ export function createAdminSearch({accounts,registry,mail,volumes}){
         return lostAccess;
       };
       const sources={
-        users:()=>accounts.searchAdminUsers(query,aborted),
         apps:()=>registry.searchAdminApps(query,owner=>accounts.username(owner),aborted),
         developers:()=>registry.searchAdminDevelopers(query,owner=>accounts.username(owner),aborted),
         support:()=>mail?.searchSupport(query,aborted)??[],
-        usernames:()=>accounts.searchAdminUsernameChanges(query),
+        usernames:()=>accounts.searchAdminUsernameChanges(query,aborted),
         storage:()=>volumes().filter(item=>matchAdminQuery(query,item.id,item.label,item.status))
           .map(item=>({id:item.id,title:item.label,description:item.status})),
       };
       const groups=Object.create(null);
       for(const key of section?[section]:sections){
         if(aborted())break;
-        groups[key]=await collectPage(await sources[key](),page,size);
+        groups[key]=key==='users'?await accounts.searchAdminUserPage(query,aborted,page,size):
+          await collectPage(await sources[key](),page,size);
       }
       if(res.destroyed)return;
       if(aborted()){

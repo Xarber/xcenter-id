@@ -33,7 +33,7 @@ for(const platform of ['ios','android']){
 const exportEnv={...process.env,EXPO_OFFLINE:'1'};
 for(const platform of ['ios','android']){
   const original=receipt.platforms[platform];
-  const directory=join(outputRoot,`authnjs-mobile-export-${platform}-${revision}`);
+  const directory=join(outputRoot,`xcenter-id-mobile-export-${platform}-${revision}`);
   const root=join(directory,'mobile-export');
   await mkdir(directory,{recursive:true});
   if(platform==='ios'){

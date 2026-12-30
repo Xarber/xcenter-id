@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {trackingUsage} from './app-container-usage.mjs';
 import {itemPush} from './item-push.mjs';
+import {selectedFriend} from './friend-directory.mjs';
 import {createHash,createCipheriv,createDecipheriv,hkdfSync,randomBytes,randomUUID} from 'node:crypto';
 
 export const trackingPermissions={
@@ -56,11 +58,18 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       PRIMARY KEY(owner,item)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_targets(owner TEXT,reader TEXT,target TEXT,mode TEXT,PRIMARY KEY(owner,reader,target)) STRICT;
     CREATE TABLE IF NOT EXISTS tracked_shares(owner TEXT,item TEXT,friend TEXT,relation TEXT,PRIMARY KEY(owner,item,friend)) STRICT;
+    CREATE INDEX IF NOT EXISTS tracked_share_recipient ON tracked_shares(friend);
     CREATE TABLE IF NOT EXISTS tracked_alerts(owner TEXT,item TEXT,low INTEGER,mode TEXT,until_ms INTEGER,left_count INTEGER,seen INTEGER,
       PRIMARY KEY(owner,item)) STRICT;
   `);
+  const summary=trackingUsage(db);
   const push=itemPush(db,key);
   const q=sql=>db.prepare(sql);
+  function setAccountAlert(owner,kind,enabled){
+    check(['friends','apps'].includes(kind)&&typeof enabled==='boolean');
+    if(enabled)q('INSERT OR IGNORE INTO account_alerts VALUES(?,?,0)').run(owner,kind);
+    else q('DELETE FROM account_alerts WHERE owner=? AND kind=?').run(owner,kind);
+  }
   const secret=hkdfSync('sha256',key,'','xid.tracking.v1',32);
   const aad=r=>Buffer.from(JSON.stringify([r.owner,r.client,r.item,r.revision]));
   function decode(row){
@@ -72,8 +81,12 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
   // The item photo changes independently of sensor readings. Never copy it
   // into every historical snapshot or include it in delegated API results.
   const photoKey=hkdfSync('sha256',key,'','xid.tracking.photo.v1',32);
+  const photoByItem=q('SELECT payload FROM tracked_photos WHERE owner=? AND item=?');
+  const alertByItem=q('SELECT low,mode,until_ms,left_count,seen FROM tracked_alerts WHERE owner=? AND item=?');
+  const sharesByItem=q('SELECT relation FROM tracked_shares WHERE owner=? AND item=?');
+  const incomingShares=q('SELECT owner,item,relation FROM tracked_shares WHERE friend=?');
   function photo(row){
-    const value=q('SELECT payload FROM tracked_photos WHERE owner=? AND item=?').get(row.owner,row.item);
+    const value=photoByItem.get(row.owner,row.item);
     if(!value)return undefined;
     const buf=Buffer.from(value.payload);
     const decipher=createDecipheriv('aes-256-gcm',photoKey,buf.subarray(0,12));
@@ -87,7 +100,8 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
     const encrypted=Buffer.concat([cipher.update(bytes),cipher.final()]);
     return Buffer.concat([iv,cipher.getAuthTag(),encrypted]);
   }
-  const latest=(owner,id)=>q('SELECT * FROM tracked_history WHERE owner=? AND item=? ORDER BY revision DESC LIMIT 1').get(owner,id);
+  const currentReading=db.prepare('SELECT * FROM tracked_history WHERE owner=? AND item=? ORDER BY revision DESC LIMIT 1');
+  const latest=(owner,id)=>currentReading.get(owner,id);
   const peers=owner=>friends?.list(owner)??[];
   function drop(owner,item){
     for(const table of ['tracked_history','tracked_shares','tracked_photos'])q('DELETE FROM '+table+' WHERE owner=? AND item=?').run(owner,item);
@@ -101,10 +115,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         if(sent)q('UPDATE account_alerts SET pending=0 WHERE owner=? AND kind=? AND pending=?').run(owner,kind,alert);
       }).catch(()=>{});
     },
-    totals:owner=>q(`SELECT client,sum(size) AS bytes FROM (
-      SELECT client,length(payload) AS size FROM tracked_history WHERE owner=?
-      UNION ALL SELECT client,length(payload) AS size FROM tracked_photos WHERE owner=?
-    ) GROUP BY client`).all(owner,owner),
+    totals:summary.totals,
     remove(owner,client){
       for(const row of q('SELECT DISTINCT item,client FROM tracked_history WHERE owner=?').all(owner))
         if(!client||client===row.client)drop(owner,row.item);
@@ -129,7 +140,11 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         check(typeof input.ticket==='string'&&input.ticket.length===43,401);
         const binding=q('SELECT * FROM tracked_poll WHERE ticket=?').get(digest(input.ticket));
         check(binding&&accounts.sessionActive(binding.owner,binding.session),401);
-        const pending=q('SELECT a.item,max(h.revision) AS latest FROM tracked_alerts a JOIN tracked_history h ON h.owner=a.owner AND h.item=a.item WHERE a.owner=? AND h.revision>a.seen GROUP BY a.item').all(binding.owner);
+        const pending=q(`SELECT item,latest FROM (
+          SELECT a.item,a.seen,(SELECT max(revision) FROM tracked_history h
+            WHERE h.owner=a.owner AND h.item=a.item) AS latest
+          FROM tracked_alerts a WHERE a.owner=?
+        ) WHERE latest>seen`).all(binding.owner);
         for(const row of pending)q('UPDATE tracked_alerts SET seen=? WHERE owner=? AND item=?').run(row.latest,binding.owner,row.item);
         const events=q('UPDATE account_alerts SET pending=0 WHERE owner=? AND pending>0').run(binding.owner);
         return answer(200,{pending:pending.length>0||events.changes>0});
@@ -138,6 +153,20 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       check(principal?.owner,401,'Sign in again.');
       if(first&&write)check(accounts.allowsMutation(req)&&req.headers['x-authnjs-request']==='account-consent',403);
       const {owner,scopes}=principal,actor=first?dashboard:principal.client;
+      if(first&&write&&['poll-ticket','subscribe'].includes(input.action)&&input.owner!==undefined)
+        check(input.owner===owner,403,'Sign in again.');
+      // Settings needs only the account's two enabled channels. Never open
+      // readings, friend locations, notification receipts or app metadata here.
+      if(url.searchParams.get('view')==='notifications'){
+        check(first,403);
+        if(write){
+          check(input.owner===owner,403,'Sign in again.');
+          check(input.action==='account-alert'&&input.pending===undefined);
+          setAccountAlert(owner,input.kind,input.enabled);
+        }
+        const enabled=new Set(q('SELECT kind FROM account_alerts WHERE owner=?').all(owner).map(row=>row.kind));
+        return answer(200,{owner,preferences:{friends:enabled.has('friends'),apps:enabled.has('apps')},pushKey:push.publicKey});
+      }
       const active=client=>client===dashboard||linked(owner,client);
       const can=(client,edit=false)=>{
         if(first)return true;
@@ -151,25 +180,32 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
       const id=write?input.id:url.searchParams.get('id');
       const now=Date.now();
       if(!write&&!id){
-        const rows=q('SELECT item,client,max(revision) AS revision FROM tracked_history WHERE owner=? GROUP BY item').all(owner);
-        const items=rows.filter(r=>can(r.client)).map(r=>{
+        // Recheck the real row for authorization. The derived index only
+        // selects candidate item IDs. Keep this synchronous with decoding.
+        const items=[];
+        for(const r of summary.items(owner)){
           const current=latest(owner,r.item);
+          if(!current||!can(current.client))continue;
           const item=decode(current);
           if(first){
             item.photo=photo(current);
-            item.alerts=q('SELECT low,mode,until_ms,left_count,seen FROM tracked_alerts WHERE owner=? AND item=?').get(owner,r.item);
-            item.sharedWith=q('SELECT relation FROM tracked_shares WHERE owner=? AND item=?').all(owner,r.item).map(v=>v.relation);
+            item.alerts=alertByItem.get(owner,r.item);
+            item.sharedWith=sharesByItem.all(owner,r.item).map(v=>v.relation);
           }
-          return item;
-        });
+          items.push(item);
+        }
         if(!first)return answer(200,{items});
-        const people=peers(owner);
-        for(const share of q('SELECT * FROM tracked_shares WHERE friend=?').all(owner)){
-          if(!people.some(p=>p.owner===share.owner&&p.id===share.relation))continue;
+        // Check the current relationship on every request. Re-adding the same
+        // person must never restore shares belonging to a previous friendship.
+        const people=peers(owner).map(p=>({...p,name:accounts.username(p.owner)}));
+        const senders=new Map(people.map(person=>[person.id,person]));
+        for(const share of senders.size?incomingShares.iterate(owner):[]){
+          const sender=senders.get(share.relation);
+          if(!sender||sender.owner!==share.owner)continue;
           const row=latest(share.owner,share.item);
           if(row){
             const {actor,client,...item}=decode(row);
-            items.push({...item,photo:photo(row),from:accounts.username(share.owner)});
+            items.push({...item,photo:photo(row),from:sender.name});
           }
         }
         const clients=[...new Set(accounts.linkGrants(owner).map(r=>r.client))].filter(active);
@@ -179,7 +215,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
           return {client,name:profile?.name??client,icon:profile?.iconUrl??undefined};
         }),
           grants:q('SELECT reader,target,mode FROM tracked_targets WHERE owner=?').all(owner),
-          friends:people.map(p=>({id:p.id,name:accounts.username(p.owner)}))});
+          friends:people.map(({id,name})=>({id,name}))});
       }
       if(first&&input.action==='account-alert'){
         check(['friends','apps'].includes(input.kind));
@@ -187,9 +223,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
           check(Number.isSafeInteger(input.pending));
           q('UPDATE account_alerts SET pending=0 WHERE owner=? AND kind=? AND pending=?').run(owner,input.kind,input.pending);
         }else{
-          check(typeof input.enabled==='boolean');
-          if(input.enabled)q('INSERT OR IGNORE INTO account_alerts VALUES(?,?,0)').run(owner,input.kind);
-          else q('DELETE FROM account_alerts WHERE owner=? AND kind=?').run(owner,input.kind);
+          setAccountAlert(owner,input.kind,input.enabled);
         }
         return answer(200,{ok:true});
       }
@@ -236,7 +270,7 @@ export function openTracking({db,key,accounts,friends,access,linked,registry,bod
         return answer(200,{removed:id});
       }
       if(first&&row&&input.action==='share'){
-        const friend=peers(owner).find(p=>p.id===input.friend);
+        const friend=selectedFriend(friends,owner,input.friend);
         check(friend&&typeof input.enabled==='boolean');
         if(input.enabled)q('INSERT OR REPLACE INTO tracked_shares VALUES(?,?,?,?)').run(owner,id,friend.owner,friend.id);
         else q('DELETE FROM tracked_shares WHERE owner=? AND item=? AND friend=?').run(owner,id,friend.owner);

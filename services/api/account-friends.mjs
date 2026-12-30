@@ -1,6 +1,7 @@
 import {isUsername} from './identity-profile.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
+import {linkQuery,linksQuery,requestsQuery,requestLifetime} from './friend-directory.mjs';
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const attempts=new Map();
@@ -31,7 +32,9 @@ export function openFriends(database,available=()=>true) {
   const findInvite = db.prepare('SELECT owner FROM friend_invites WHERE digest=? AND expires>?');
   const removeInvite = db.prepare('DELETE FROM friend_invites WHERE digest=?');
   const link = db.prepare('INSERT INTO friendships VALUES (?,?,?,?) ON CONFLICT(first,second) DO NOTHING');
-  const list = db.prepare('SELECT id,first,second,created FROM friendships WHERE first=? OR second=? ORDER BY created DESC');
+  const list = db.prepare(linksQuery);
+  const selected = db.prepare(linkQuery);
+  const incoming = db.prepare(requestsQuery);
   const count = db.prepare('SELECT count(*) AS count FROM friendships WHERE first=? OR second=?');
   const match = db.prepare('SELECT id FROM friendships WHERE first=? AND second=?');
   const remove = db.prepare('DELETE FROM friendships WHERE id=? AND (first=? OR second=?)');
@@ -77,15 +80,15 @@ export function openFriends(database,available=()=>true) {
     request(owner,target){
       if(!target||target===owner||!available(target)||match.get(...pair(owner,target)))return;
       const now=Date.now();
-      db.prepare('DELETE FROM friend_requests WHERE sender=? AND created<?').run(owner,now-7*86400_000);
+      db.prepare('DELETE FROM friend_requests WHERE sender=? AND created<?').run(owner,now-requestLifetime);
       if(db.prepare('SELECT count(*) AS n FROM friend_requests WHERE sender=?').get(owner).n>=30)return;
       return db.prepare('INSERT OR IGNORE INTO friend_requests VALUES(?,?,?,?)').run(randomUUID(),owner,target,now).changes>0;
     },
-    pending:owner=>db.prepare('SELECT id,sender FROM friend_requests WHERE recipient=? AND created>? ORDER BY created DESC LIMIT 100').all(owner,Date.now()-7*86400_000).filter(item=>available(item.sender)),
+    pending:owner=>incoming.all(owner,Date.now()-requestLifetime).filter(item=>available(item.sender)).map(({id,sender})=>({id,sender})),
     answer(owner,id,accept){
       db.exec('BEGIN IMMEDIATE');
       try{
-        const item=db.prepare('SELECT sender FROM friend_requests WHERE id=? AND recipient=? AND created>?').get(id,owner,Date.now()-7*86400_000);
+        const item=db.prepare('SELECT sender FROM friend_requests WHERE id=? AND recipient=? AND created>?').get(id,owner,Date.now()-requestLifetime);
         if(!item||(accept&&(!available(item.sender)||count.get(owner,owner).count>=100||count.get(item.sender,item.sender).count>=100))){
           db.exec('ROLLBACK');return false;
         }
@@ -97,7 +100,13 @@ export function openFriends(database,available=()=>true) {
         db.exec('COMMIT');return true;
       }catch(error){db.exec('ROLLBACK');throw error;}
     },
-    list: owner => list.all(owner,owner).filter(row=>available(row.first)&&available(row.second)).map(row=>({id:row.id,owner:row.first===owner?row.second:row.first,created:row.created})),
+    list(owner,relationship){
+      if(!available(owner))return [];
+      const links=relationship===undefined
+        ?list.all(owner,owner,owner)
+        :selected.all(owner,relationship,owner,owner);
+      return links.filter(row=>available(row.owner)).map(({id,owner,created})=>({id,owner,created}));
+    },
     linked: (owner, friend) => available(owner)&&available(friend)?match.get(...pair(owner,friend))?.id:undefined,
     remove: (owner,id) => remove.run(id,owner,owner).changes===1,
     close: () => db.close(),
@@ -109,17 +118,10 @@ export function createFriendRoutes({accounts,friends,contactReference,onRemove,o
   return async (req,res,path)=>{
     const user=accounts.current(req);
     if (!user) return send(res,401,{error:'Sign in to X-Center ID first.'});
-    const person=accounts.identity(user.owner);
-    if (!person) return send(res,403,{error:'Finish setting up your profile.'});
+    if (!accounts.available(user.owner)||!accounts.username(user.owner)) return send(res,403,{error:'Finish setting up your profile.'});
     if (req.method==='GET'&&path==='/account/friends') {
-      const entries=friends.list(user.owner).flatMap(({id,owner,created})=>{
-        const username=accounts.username(owner);
-        const contactLinkKey=req.headers['x-authnjs-native']==='account-manager'
-          ?contactReference?.(user.owner,owner,id):undefined;
-        return username?[{id,username,created,...accounts.profileBadges?.(owner),
-          ...(contactLinkKey?{contactLinkKey}:{}),avatar:accounts.publicProfileAvatar?.(username)?'/public/profiles/'+username+'/avatar':null}]:[];
-      });
-      return send(res,200,{friends:entries,requests:friends.pending(user.owner).flatMap(({id,sender})=>{const username=accounts.username(sender);return username?[{id,username,...accounts.profileBadges?.(sender)}]:[];})});
+      const reference=req.headers['x-authnjs-native']==='account-manager'?contactReference:undefined;
+      return send(res,200,accounts.friendDirectory(user.owner,reference));
     }
     if (!accounts.allowsMutation(req)||req.headers['x-authnjs-request']!=='account-consent'){
       return send(res,403,{error:'Open X-Center ID to change your friends.'});

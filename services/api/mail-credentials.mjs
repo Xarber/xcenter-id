@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {mailboxSuffix} from './service-domains.mjs';
 import {createHash,randomBytes,scryptSync,timingSafeEqual,randomUUID} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {credentialProofs,deriveInternetCredential,CredentialWorkBusy} from './internet-credential-work.mjs';
 
 export function openMailCredentials(path,metadata){

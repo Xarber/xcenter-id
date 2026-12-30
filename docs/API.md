@@ -62,11 +62,23 @@ For folder deletion, the current dashboard sends `DELETE /account/files/folders/
 
 The signed-in browser can start a second login or signup by including `addAccount: true` and the first-party request header in both phases. The passkey challenge and any emailed code are bound to the current browser session. Successful sign-in parks the previous session within the existing three-account cap.
 
+### First-party device sign-in
+
+`POST /account/native/qr` is a private dashboard endpoint. It belongs to the identity service, outside the delegated app SDK. The native account manager sends JSON without cookies or a bearer token. A browser origin is rejected. All responses are non-cacheable.
+
+- `action: "start"` takes the base64url SHA-256 `challenge` of an in-memory random verifier. The response has `state: "waiting"`, an opaque `request`, a six-digit `code` string, a PNG data URI in `image`, and `expires` in Unix milliseconds. The approval lasts at most three minutes.
+- `check`, `cancel` and `finish` each require the private request handle and original verifier. A separate signed-in user action through the device review or account approval route is required. A check may return `waiting`, `ready`, `denied` or `expired`. Cancellation consumes the request.
+- Only a successful `finish` returns `state: "complete"` with an independent native session token. The original signed-in session must still be valid. Restart after a failed final handoff. Never treat approval as proof of recent passkey authentication.
+
+Registered apps continue to use delegated authorization and their own device grants. See [the security model](SECURITY.md#device-approval-for-the-first-party-mobile-dashboard).
+
 ### Administration list pagination
 
 `GET /account/admin/accounts?page=2&size=25&q=example` requires a recent administrator session and returns `{accounts,total,page}`. Sizes are 10, 25, 50 and 100. The optional filter matches part of a username, ignoring case. Out-of-range page numbers select the last available page. Older clients that omit paging fields still receive the previous capped response.
 
 Grouped administrator search keeps the requested page and a fallback last page while counting matches. It yields between directory, app and support batches so unrelated requests can run. A revoked, replaced or expired administrator session discards the results. Counts reflect a live directory that can change between batches. Refresh before acting on changes. Each administrative write still checks access independently.
+
+User search matches usernames, handles and display names. For a username match the service counts the result without reading the encrypted profile into JavaScript. Other rows still need the display name for matching. Only the account ID and username are kept for each candidate on the requested or final page. Before returning a title the server checks that both still identify the same visible profile. It omits a changed row that no longer matches. It never maintains a persistent or shared plain-text search index. The scanner releases SQLite cursors before yielding, with limits on rows, envelope bytes and elapsed processing time. These limits apply to work per batch, not total directory size.
 
 ## Administrator capacity and sign-in choices
 
@@ -89,6 +101,20 @@ Desktop management uses `POST /account/reauth/desktop` and `POST /account/reauth
 `services/api/user-file-index.mjs` stores a derived name, format, digest and Finder revision in an authenticated envelope in the same server database as the file. The projection is bound to the owner, file, size, creation time and folder. It is populated from authenticated content on demand. A rename, replacement, move or removed digest invalidates the entry. Changing the detector requires invalidating the old projection or changing its binding version. Data, permissions and favorites remain authoritative in their own tables. Corrupt projections are rebuilt without modifying the original.
 
 The final listing rechecks the caller, the folder chain and current membership after asynchronous work. During continuing changes the API retries twice, then responds with a temporary error instead of returning a partial folder. The index never goes to the offline store. Secure folders remain unavailable to delegated clients and offline listings. Downloads still verify their own content. No SDK call or permission changed.
+
+For repeated reads of ordinary folders, groups of 16–32 complete authenticated descriptions can be resealed together under an ephemeral key in memory. The lookup digest includes the owner, folder and exact ordered IDs, timestamps, sizes and encrypted index entries. Every listing selects current members and favorites from SQLite and applies the current caller's response fields. Incomplete groups, secure folder trees and missing index entries bypass reuse. The cache holds at most 512 groups and 4 MiB of serialized ciphertext for at most 30 seconds.
+
+Cold listings share only the repair of missing metadata for an identical owner and folder. The service processes up to 32 inline entries or 1 MiB per short transaction and yields between groups. Transfers use the existing asynchronous digest reader outside the transaction. Four repairs can run in parallel. At most 64 owners or folders wait, with up to 12 waiting jobs per owner and 64 simultaneous readers per repair. Saturation returns HTTP 429 with a two-second retry interval. Each reader constructs its own response. The low-space fallback validates the current encrypted revision before using temporary descriptors.
+
+Library export checks the entry count and byte limit against the same SQLite snapshot used to read the authorized files. The snapshot ends before packaging or transmission. The endpoint rechecks access before sending the archive.
+
+### Large accounts and folder counts
+
+The file service derives two small SQLite tables in `user-file-inventory.mjs`. `user_root_files` indexes unfiled identifiers by owner. `user_folder_totals` holds the direct count, actual bytes and charged bytes for each nonempty folder, including the root. Empty files cost one byte while their displayed size stays zero. The service rolls up the current folder tree when listing it, with the original hidden-folder and client-specific exclusions. It reads names from authenticated storage and rechecks every candidate against its live owner and membership. No access grant, folder unlock, file body or name goes into either table.
+
+Source writes and the counts share a transaction, including cascades and writes by the previous API. The first open builds both tables from existing rows. When space is tight the service keeps reading the source and retries setup at the next start. On a staged restore after opening the database, run `node services/api/check-file-inventory.mjs <restored-user-files-database>`. It compares both directions against source records in a read-only transaction. Stop promotion on a mismatch. Rebuild only the derived structures on a fresh isolated copy and repeat the check. Preserve the originals and prior working snapshot.
+
+The public file API, response order, download limits and authentication checks are unchanged. Child listings start with the folder membership index. Finder conflict checks inspect sibling names incrementally. Library export checks count and size before loading payloads.
 
 ## Library favorites in development
 
@@ -120,3 +146,13 @@ Owner uploads of a [library archive](APP_CONTAINER_FILES.md#ordinary-account-lib
 The dashboard can request `?thumbnail=1` for supported app-container library items under the same visibility rules as their originals. The API rechecks the live session, file version and library access after rendering. PDF thumbnails use the first page via a bounded Poppler process in the photo runtime. Keep a fallback when the renderer is unavailable.
 
 An owner can query the resumable upload status after a lost archive import response. A matching completion receipt reports `committed: true`. Avoid restarting an upload after an ambiguous commit failure.
+
+### Concurrent service record updates
+
+For PUT requests using a verified app's service credential without any recipients, the API can commit up to eight ready writes for that one app together. The queue flushes on the next event-loop turn, on a client change or when it reaches eight entries. Each update checks the active service credential, registration, expected revision and current usage at execution. Each has a SQLite savepoint. A conflict rejects that update and successful updates are acknowledged only after the outer commit succeeds. A failed commit fails all affected requests. After an interrupted response, read the current revision before retrying.
+
+User writes, recipient grants, deletes and file bytes retain their existing transaction paths. No change to the API schema, durability settings or access requirements is needed.
+
+### Linked account selection
+
+[Account Overview](SIGN_IN_GROUPS.md#issuer-protocol-for-account-overview) documents app-specific discovery and one-time redemption. A new link still requires explicit authorization. For an eligible existing link the issuer can return a code directly to the SDK. No group token or extra scope exists.

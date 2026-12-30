@@ -1,5 +1,6 @@
 import * as oidc from 'openid-client';
 import { randomBytes } from 'node:crypto';
+import { appSignInResult } from './app-signin-result.mjs';
 
 import { sampleApps, samplePartner, sampleNotes as noteDataset, sampleSharedDataset, sampleShared as shared } from './sample-permissions.mjs';
 const escape = (value) => String(value).replace(/[&<>"']/g,(c) => ({
@@ -132,11 +133,14 @@ export function createSamples({ issuer, configuration, provider, store }) {
       return redirect(res,auth);
     }
     if (req.method === 'GET' && action === 'callback') {
-      if(url.searchParams.has('error'))return respond(res,'Linking canceled',`<a href="${home}">Return to the app</a>`);
       const ticket = cookie(req,flowCookie);
       const flow = flows.get(ticket);
+      const result=appSignInResult(url.searchParams,flow,issuer);
+      if(result==='invalid'||flow.id!==id)return respond(res,'Sign-in expired',`<a href="${home}">Return to the app</a>`,400);
       flows.delete(ticket);
-      if (!flow || flow.id !== id || flow.expires < Date.now()) return respond(res,'Sign-in expired','<a href="/samples">Start again</a>',400);
+      res.setHeader('Set-Cookie',`${flowCookie}=; Path=${home}; Secure; HttpOnly; SameSite=Lax; Max-Age=0`);
+      if(result==='canceled')return redirect(res,home);
+      if(result==='failed')return respond(res,'Sign-in failed',`<a href="${home}">Return to the app</a>`,400);
       const config = await discovery(client);
       const tokens = await oidc.authorizationCodeGrant(config,new URL(url.pathname+url.search,appOrigin),{
         pkceCodeVerifier:flow.pkce, expectedState:flow.state, expectedNonce:flow.nonce, idTokenExpected:true,
@@ -146,7 +150,7 @@ export function createSamples({ issuer, configuration, provider, store }) {
       prune(sessions);
       const session = random();
       sessions.set(session,{ id, access:tokens.access_token, identity, expires:Date.now()+Math.min(tokens.expires_in ?? 900,900)*1000 });
-      res.setHeader('Set-Cookie',`${username}=${session}; Path=${home}; Secure; HttpOnly; SameSite=Lax; Max-Age=900`);
+      res.appendHeader('Set-Cookie',`${username}=${session}; Path=${home}; Secure; HttpOnly; SameSite=Lax; Max-Age=900`);
       return redirect(res,home);
     }
     if (action) return respond(res,'Method unavailable','',405);

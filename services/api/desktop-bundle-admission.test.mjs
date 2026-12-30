@@ -164,6 +164,23 @@ async function fixture(t){
   return {request};
 }
 
+// A fifth request now waits rather than failing immediately. Fill the
+// bounded line and check that none of it has started a response. The next
+// request must get an immediate overload signal without entering the queue.
+async function assertSaturated(f){
+  const waiting=Array.from({length:128},()=>f.request());
+  const refused=f.request();
+  await refused.done;
+  assert.equal(refused.res.statusCode,503);
+  assert.equal(refused.res.headers['Retry-After'],'1');
+  for(const entry of waiting){
+    assert.equal(entry.res.headersSent,false);
+    entry.res.destroy();
+  }
+  await Promise.all(waiting.map(entry=>entry.done));
+  assert.ok(waiting.every(entry=>!entry.res.headersSent));
+}
+
 test('unfinished responses retain download admission',async t=>{
   const f=await fixture(t);
 
@@ -190,12 +207,7 @@ test('unfinished responses retain download admission',async t=>{
     );
   }
 
-  const refused=f.request();
-
-  await refused.done;
-
-  assert.equal(refused.res.statusCode,503);
-  assert.equal(refused.res.headers['Retry-After'],'1');
+  await assertSaturated(f);
 
   occupied[0].res.finish();
 
@@ -236,11 +248,7 @@ test('finish and close cannot release admission twice',async t=>{
     )
   );
 
-  const refused=f.request();
-
-  await refused.done;
-
-  assert.equal(refused.res.statusCode,503);
+  await assertSaturated(f);
 
   for(const entry of occupied)
     entry.res.finish();
@@ -254,13 +262,18 @@ test('early client disconnect does not release active disk work',async t=>{
     ()=>f.request()
   );
 
+  // Let admission and the shared read start first. These continuations run
+  // before the filesystem can finish the checked directory traversal.
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  for(const {res} of occupied){
+    assert.equal(res.listenerCount('finish'),1);
+    assert.equal(res.headersSent,false);
+  }
   occupied[0].res.destroy();
 
-  const refused=f.request();
-
-  await refused.done;
-
-  assert.equal(refused.res.statusCode,503);
+  await assertSaturated(f);
 
   await Promise.all(
     occupied.map(entry=>entry.done)

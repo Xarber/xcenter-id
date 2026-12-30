@@ -1,6 +1,6 @@
 {
   "name": "xcenter-id-desktop",
-  "version": "1.15.0",
+  "version": "1.19.0",
   "private": true,
   "description": "X-Center ID account manager for desktop",
   "homepage": "https://id.xcenter.it/",
@@ -11,16 +11,16 @@
   "main": "main.mjs",
   "scripts": {
     "start": "electron .",
-    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon && clang -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay",
+    "prepare:mac": "clang -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount && clang -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon && clang -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay && bash macos/compile-summary.sh",
     "test": "node --test",
     "package": "electron-builder --publish never",
     "prepare:dashboard": "node prepare-packaged-dashboard.mjs",
     "publish:dashboard": "node publish-web-bundle-cli.mjs"
   },
   "overrides": {
-    "tar": "8.1.3",
+    "tar": "8.2.3",
     "semver@>=7 <7.8.6": "7.8.6",
-    "minimatch@>=7 <11.0.8": "11.0.10",
+    "minimatch@>=7 <11.0.8": "11.0.31",
     "plist": "5.0.1"
   },
   "devDependencies": {
@@ -30,9 +30,10 @@
   "build": {
     "appId": "it.xcenter.id.desktop",
     "productName": "X-Center ID",
-    "icon": "../dashboard/public/authnjs-512.png",
+    "icon": "../dashboard/public/assets/branding/xcenter-id-512.png",
     "files": [
       "main.mjs",
+      "desktop-summary.mjs",
       "finder.mjs",
       "finder-timing.mjs",
       "finder-client.mjs",
@@ -44,6 +45,7 @@
       "finder-entries.mjs",
       "finder-service.mjs",
       "desktop-preferences.mjs",
+      "desktop-update-control.mjs",
       "desktop-settings-preload.cjs",
       "desktop-settings.html",
       "desktop-settings.js",
@@ -79,6 +81,10 @@
     "mac": {
       "extraResources": [
         {
+          "from": "macos/xid-summary",
+          "to": "xid-summary"
+        },
+        {
           "from": "macos/xid-mount",
           "to": "xid-mount"
         },
@@ -87,8 +93,8 @@
           "to": "xid-icon"
         },
         {
-          "from": "../dashboard/public/authnjs-512.png",
-          "to": "authnjs-512.png"
+          "from": "../dashboard/public/assets/branding/xcenter-id-512.png",
+          "to": "xcenter-id-512.png"
         },
         {
           "from": "macos/volume-icon.png",

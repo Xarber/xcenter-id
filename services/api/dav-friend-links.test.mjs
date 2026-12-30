@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
+import {DirectoryBusy} from './directory-dashboard.mjs';
 import {createDavFriendRoutes,openDavFriendLinks,parseAddressBook} from './dav-friend-links.mjs';
 
 test('CardDAV explicitly lists duplicates and does not infer a friend match from a name',()=>{
@@ -93,4 +94,77 @@ test('The link route refuses a contact that is already linked to another friend'
   assert.equal(duplicate.body.friend,rel.alice);
   assert.equal(links.read('owner','bob',rel.bob),null);
   assert.equal((await call('bob',{name:'ada.vcf',uid:'u-ada'})).status,200,'another contact is fine');
+});
+
+test('hosted choices resolve links on either side of the legacy limit and revalidate privacy before saving',async t=>{
+  const links=openDavFriendLinks(':memory:',Buffer.alloc(32,7));
+  t.after(()=>links.close());
+  const book='32345678-1234-4234-8234-123456789011';
+  const relationship='22345678-1234-4234-8234-123456789011';
+  const resource='/account/friends/'+relationship+'/contact-link/'+book;
+  const index='/account/friends/contact-links';
+  const account={owner:'one',id:book,kind:'carddav',enabled:true,endpoint:'https://example.test/dav/contacts/default/'};
+  const entries=Array.from({length:2000},(_,i)=>({uid:'u'+i,tag:'"t'+i+'"',name:i+'.vcf',label:'Person '+i,ambiguous:i===20}));
+  let owner='one',active=true,live=true,canWrite=true,calls=0,after;
+  const routes=createDavFriendRoutes({
+    accounts:{current:()=>({owner}),username:()=>'garden',allowsMutation:()=>canWrite},
+    friends:{list:()=>active?[{id:relationship,owner:'friend'}]:[],linked:()=>active?relationship:null},
+    collections:{hosted:true,list:()=>[account],get:()=>account},links,
+    contactChoices:async id=>{
+      assert.equal(id,'one');
+      calls++;
+      after?.();
+      return {entries,valid:()=>live};
+    },
+    transport:async()=>assert.fail('Private links must not fetch the complete DAV book.'),
+  });
+  async function call(path,view,payload){
+    const req=Readable.from(payload?[Buffer.from(JSON.stringify(payload))]:[]);
+    Object.assign(req,{method:payload?'PUT':'GET',headers:{'x-authnjs-request':'account-consent'}});
+    let result;
+    await routes(req,{writeHead(status,headers){return {end(body){result={status,headers,body:JSON.parse(body)};}};}},path,view);
+    return result;
+  }
+  const first=await call(index,'contacts');
+  assert.equal(calls,0);
+  assert.deepEqual(first.body,{collection:book,links:[],friends:[{id:relationship,username:'garden'}],matchByTag:true});
+  assert.equal(first.headers['Cache-Control'],'no-store');
+  assert.deepEqual((await call(index)).body,{collection:book,links:[]});
+  const old=await call(resource);
+  assert.equal(old.body.contacts.length,500);
+  assert.equal(old.body.truncated,true);
+  const picker=await call(resource,'picker');
+  assert.equal(picker.body.contacts.length,2000);
+  assert.deepEqual(picker.body.contacts.at(-1),{name:'1999.vcf',label:'Person 1999',uid:'u1999',ambiguous:false});
+  const select={name:'1999.vcf',tag:'"t1999"',onlyIfAvailable:true};
+  const link=payload=>call(resource,undefined,payload).then(answer=>answer.status);
+  assert.equal(await link({...select,onlyIfAvailable:false}),422);
+  assert.equal(await link({...select,tag:'stale'}),409);
+  assert.equal(await link({name:'20.vcf',uid:'u20'}),409);
+  assert.equal(await link(select),200);
+  assert.deepEqual((await call(index,'contacts')).body.links,[{id:relationship,uid:'u1999',name:'1999.vcf'}]);
+  assert.deepEqual((await call(index)).body.links,[{id:relationship,uid:'u1999'}]);
+  assert.equal(await link({name:'1.vcf',tag:'"t1"',onlyIfAvailable:true}),409);
+  assert.equal(await link({name:'1732.vcf',uid:'u1732'}),200);
+  after=()=>{throw new DirectoryBusy();};
+  for(const path of [index,resource]){
+    const failed=await call(path,'contacts');
+    assert.equal(failed.status,429);
+    assert.equal(failed.headers['Retry-After'],'2');
+  }
+  assert.equal(await link(select),429);
+  after=undefined;
+  assert.equal((await call(index,'contacts')).body.links[0].name,'1732.vcf');
+  live=false;
+  assert.equal((await call(index,'contacts')).status,409);
+  assert.equal(await link({name:'1.vcf',uid:'u1'}),409);
+  live=true;
+  after=()=>{canWrite=false;};
+  assert.equal(await link({name:'1.vcf',uid:'u1'}),403);
+  after=()=>{active=false;};
+  assert.equal((await call(resource,'picker')).status,409);
+  active=true;
+  after=()=>{owner='two';};
+  assert.equal((await call(index,'contacts')).status,409);
+  assert.equal(links.read('one','friend',relationship).uid,'u1732');
 });

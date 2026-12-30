@@ -38,6 +38,9 @@ async function exercise(language){
       {id:'grace.vcf',tag:'"1"',title:'Grace Hopper',phone:'+1 000 0000'}],
     links:{},
   };
+  const dense=location.search==='?dense=1';
+  if(dense)state.contacts=Array.from({length:2000},(_,i)=>({id:i+'.vcf',title:'Sample '+String(i).padStart(4,'0'),tag:'v'+i,
+    email:'local'+i+'@example.test',phone:'+1 000 '+String(i).padStart(4,'0'),hasPhoto:true}));
   const uid=name=>'u-'+name;
   let failNextLinks=false;
   const transport=window.fetch.bind(window);
@@ -47,11 +50,22 @@ async function exercise(language){
     const path=target.pathname.slice(9),method=options.method??'GET';
     const body=typeof options.body==='string'?JSON.parse(options.body):undefined;
     log.push({method,path,body});
+    if(path==='switcher'&&method==='GET')return Response.json({accounts:[
+      {...account.profile,current:true,slot:0},
+      {slot:1,current:false,givenName:'A very long example',surname:'Contact',username:'sample',hasPicture:false}
+    ]});
+    if(dense&&path.startsWith('contacts/photo/')){
+      const id=parseInt(path.split('/').pop(),10);
+      return Response.json({tag:'v'+id,photo:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='});
+    }
     if(path==='me')return Response.json({account,sessionExpiresAt:Date.now()+180000});
     if(path==='file-container-preferences')return Response.json({showAll:true,developerRecords:false});
     if(path==='friends/contact-links'){
       if(failNextLinks){failNextLinks=false;return Response.json({error:'Unavailable'},{status:503});}
-      return Response.json({collection:book,links:Object.entries(state.links).map(([id,uid])=>({id,uid}))});
+      const editor=language==='de'&&target.searchParams.get('view')==='contacts';
+      return Response.json({collection:book,links:Object.entries(state.links).map(([id,value])=>
+        ({id,uid:value,...editor&&{name:state.contacts.find(c=>uid(c.id)===value)?.id}})),
+        ...editor&&{matchByTag:true,friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}]}});
     }
     if(path==='friends')return Response.json({friends:[{id:alice,username:'alice'},{id:bob,username:'bob'}],requests:[]});
     if(['calendar','reminders','contacts'].includes(path)&&method==='GET')return Response.json({items:state[path]});
@@ -73,9 +87,12 @@ async function exercise(language){
       if(!collection&&method==='DELETE'){delete state.links[friend];return Response.json({ok:true});}
       if(method==='GET')return Response.json({contacts:state.contacts.map(c=>({name:c.id,uid:uid(c.id),label:c.title,ambiguous:false})),truncated:false});
       if(method==='PUT'){
-        const other=Object.keys(state.links).find(f=>f!==friend&&state.links[f]===body.uid);
+        const choice=state.contacts.find(row=>row.id===body.name);
+        if(!choice||(!body.uid&&choice.tag!==body.tag))return Response.json({error:'Stale card'},{status:409});
+        const identifier=body.uid??uid(choice.id);
+        const other=Object.keys(state.links).find(f=>f!==friend&&state.links[f]===identifier);
         if(other)return Response.json({error:'This contact is already linked to another friend.',friend:other},{status:409});
-        state.links[friend]=body.uid;
+        state.links[friend]=identifier;
         return Response.json({ok:true});
       }
     }
@@ -229,6 +246,47 @@ async function exercise(language){
     return null;
   }
 
+  if(dense){
+    await wait('large address book',()=>text().includes('Sample 0000'));
+    const drawer=document.querySelector('.xc-side');
+    const mobile=matchMedia('(max-width:900px)').matches;
+    const switches=()=>log.filter(r=>r.path==='switcher').length;
+    const profile=drawer.querySelector('.xc-sidebar-profile');
+    const escape=()=>document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+    expect('normal navigation skips account discovery',switches()===0);
+    if(mobile){document.querySelector('.xc-menu-toggle').click();await settle(250);}
+    profile.click();
+    const panel=await wait('saved accounts',()=>drawer.querySelector('#xc-other-accounts .xc-switcher-list'));
+    expect('account menu fetches once and fits',switches()===1&&panel.textContent.includes('@sample')&&
+      panel.getBoundingClientRect().right<=innerWidth&&panel.scrollWidth<=panel.clientWidth+1);
+    escape();await settle();
+    expect('Escape closes the menu and restores focus',document.activeElement===profile&&!drawer.querySelector('#xc-other-accounts'));
+    profile.click();
+    await wait('fresh account options',()=>switches()===2&&drawer.querySelector('#xc-other-accounts .xc-switcher-list'));
+    drawer.querySelector('nav').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+    await settle();
+    expect('tapping outside closes only the popover',!drawer.querySelector('#xc-other-accounts')&&(!mobile||drawer.dataset.open==='true'));
+    if(mobile){escape();await settle(250);}
+    const portraits=()=>log.filter(r=>r.path.startsWith('contacts/photo/'));
+    await wait('first page portraits',()=>portraits().length>=25);
+    await settle();
+    expect('only the first page loads portraits',portraits().length===25&&text().includes('Sample 0024')&&!text().includes('Sample 0025'));
+    const arrows=main().querySelectorAll('.xc-list-page-stepper button');
+    expect('the page controls fit on one row',arrows.length===2&&Math.abs(arrows[0].getBoundingClientRect().top-arrows[1].getBoundingClientRect().top)<2);
+    fits('large address book');
+    arrows[1].click();
+    await wait('second page',()=>text().includes('Sample 0025')&&portraits().length>=50);
+    expect('the second page replaces the first',!text().includes('Sample 0024')&&portraits().length===50);
+    await type(t('Search','Suchen'),'local1999@');
+    await wait('distant match',()=>text().includes('Sample 1999'));
+    expect('search spans unloaded pages',!text().includes('Sample 0025')&&!main().querySelector('.xc-list-pages'));
+    await type(t('Search','Suchen'),'');
+    await wait('return to the address book',()=>!!main().querySelector('.xc-list-pages'));
+    await settle();
+    expect('loaded portraits can be reused',portraits().length===51);
+    if(errors.length)throw Error(errors.join(' '));
+    return steps;
+  }
   const editContact=()=>press(t('Edit','Bearbeiten'));
   const closeCard=async()=>{history.back();await wait('contacts directory',()=>!!findControl(t('+ Contact','+ Kontakt')));await settle();};
   await wait('contacts loaded',()=>text().includes('Grace Hopper'));
@@ -290,7 +348,10 @@ async function exercise(language){
   await press('@alice');
   await wait('linked',()=>text().includes(t('Linked to friend @alice','Mit Freund @alice verknüpft')));
   const put=log.find(r=>r.method==='PUT');
-  expect('link sends the contact’s uid to the address book',put?.path===`friends/${alice}/contact-link/${book}`&&put.body.uid==='u-grace.vcf'&&put.body.name==='grace.vcf',JSON.stringify(put));
+  expect('link includes the selected card and applies only if available',put?.path===`friends/${alice}/contact-link/${book}`&&
+    put.body.onlyIfAvailable&&put.body.name==='grace.vcf'&&(de?put.body.tag==='"1"':put.body.uid==='u-grace.vcf'),JSON.stringify(put));
+  if(de)expect('hosted editor avoids loading the contact choices',
+    !log.some(r=>r.method==='GET'&&r.path.endsWith('/contact-link/'+book)));
   fits('linked contact');
   await press(t('Cancel','Abbrechen'));
   await closeCard();
@@ -326,7 +387,9 @@ async function exercise(language){
   await wait('server refusal',()=>text().includes(t('Already linked to @alice.','Bereits mit @alice verknüpft.')));
   expect('a contact links to one friend, as the server enforces',!state.links[bob]);
   if(errors.length)throw Error(errors.join(' '));
-  return steps;
+  sessionStorage.setItem('steps',JSON.stringify(steps));
+  location.href='/contacts?dense=1';
+  return null;
 }
 
 const result=Promise.withResolvers();

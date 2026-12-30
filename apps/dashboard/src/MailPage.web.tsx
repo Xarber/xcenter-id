@@ -1,8 +1,10 @@
+import MailActions from './MailActions.web';
+import {mailSelection} from './mail-message';
 import Skeleton from './Skeleton.web';
 import {LocalMailDrafts,useLocalMailDrafts} from './LocalMailDrafts';
 import {offlineSessionExpiry,webUploadStore} from './offline-music.web';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {Archive,BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,Star,Trash2,X} from 'lucide-react';
+import {BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,X} from 'lucide-react';
 import {useConfirmDialog} from './dialog-model';
 import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
 import type {MailMessage,PrivateAddress} from './mail-message';
@@ -256,7 +258,7 @@ export default function MailPage({ account }:{account:Account}) {
 
   return <section className="xc-card xc-pad xc-mailbox">
     <header className="xc-mail-top"><div className="xc-row-head"><span className="xc-symbol xc-sky"><Mail size={21}/></span><strong className="xc-mail-identity">{account.mailbox??accountMessage('uiXCenterMailbox','X-Center mailbox')}</strong></div>
-      {account.canSendMail&&(!offline||localDrafts.enabled)&&<button type="button" className="xc-button xc-primary" onClick={()=>startDraft()}><MailPlus size={18}/> {accountMessage('newEmail',"New email")}</button>}
+      {account.canSendMail&&(!offline||localDrafts.enabled)&&<button type="button" className="xc-button xc-primary xc-mail-compose" aria-label={accountMessage('newEmail','New email')} title={accountMessage('newEmail','New email')} onClick={()=>startDraft()}><MailPlus size={19}/><span>{accountMessage('newEmail',"New email")}</span></button>}
     </header>
     {(account.canReceiveMail||account.canSendMail)?<div hidden={!!messageId}>
       {offline&&<p role="status">{accountMessage('offlineMailbox','Offline · Showing saved messages and searching their previews.')}</p>}
@@ -297,16 +299,13 @@ export default function MailPage({ account }:{account:Account}) {
         {account.canSendMail&&(!offline||localDrafts.enabled&&(open.message.folder!=='Drafts'||!open.message.attachments.length))&&(open.message.folder==='Drafts'?<button className="xc-button xc-primary" disabled={busy} onClick={()=>void resumeDraft()}>{accountMessage('nfEditDraft',"Edit draft")}</button>:<>
           <button className="xc-button xc-secondary" onClick={()=>quoteMessage(false)}><Reply size={17}/> {accountMessage('nfReply',"Reply")}</button>
           <button className="xc-button xc-secondary" onClick={()=>quoteMessage(true)}><Forward size={17}/> {accountMessage('nfForward',"Forward")}</button></>)}
-        {!offline&&<><button className="xc-button xc-secondary" disabled={busy} aria-pressed={open.message.flags?.includes('\\Flagged')??false} onClick={()=>void changeMessages([open.id],{action:'flagged',enabled:!open.message.flags?.includes('\\Flagged')})}><Star size={17}/> {open.message.flags?.includes('\\Flagged')?accountMessage('nfUnflag',"Unflag"):accountMessage('nfFlag',"Flag")}</button>
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void changeMessages([open.id],{action:'read',enabled:!open.message.flags?.includes('\\Seen')})}>{open.message.flags?.includes('\\Seen')?accountMessage('nfMarkUnread',"Mark unread"):accountMessage('nfMarkRead',"Mark read")}</button>
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>void changeMessages([open.id],{action:'move',folder:['Archive','Trash','Junk'].includes(open.message.folder)?'INBOX':'Archive'})}><Archive size={17}/> {['Archive','Trash','Junk'].includes(open.message.folder)?accountMessage('nfMoveToInbox',"Move to Inbox"):accountMessage('nfArchive',"Archive")}</button>
-        <button className="xc-button xc-secondary" disabled={busy} onClick={()=>open.message.folder==='Trash'?void deleteMessages([open.id]):void changeMessages([open.id],{action:'move',folder:'Trash'})}><Trash2 size={17}/> {open.message.folder==='Trash'?accountMessage('nfDeletePermanently',"Delete permanently"):accountMessage('nfMoveToTrash',"Move to Trash")}</button>
-        {!!data?.folders.length&&<select aria-label={accountMessage('uiMoveEmailTo',"Move email to")} value="" disabled={busy} onChange={event=>{if(event.target.value)void changeMessages([open.id],{action:'move',folder:event.target.value});}}><option value="">{accountMessage('nfMoveTo',"Move to…")}</option>{data.folders.filter(item=>item.name!==open.message.folder&&item.name!=='Drafts'&&item.name!=='Sent').map(item=><option key={item.name} value={item.name}>{folderLabel(item.name)}</option>)}</select>}
-        </>}
+        {!offline&&<MailActions single folder={open.message.folder} folders={data?.folders??[]} disabled={busy}
+          selection={mailSelection([open.message],[open.id],open.message.folder)}
+          perform={action=>action==='delete'?void deleteMessages([open.id]):void changeMessages([open.id],action)}/>}
       </div>
       <header className="xc-stack xc-mail-envelope">
         <h3>{open.message.subject||accountMessage('noSubject','(No subject)')}</h3>
-        <div><strong>{open.message.from||accountMessage('nfUnknownSender','Unknown sender')}</strong>{open.message.to&&<p>To {open.message.to}</p>}</div>
+        <div><strong>{open.message.from||accountMessage('nfUnknownSender','Unknown sender')}</strong>{open.message.to&&<p>{formatAccountMessage('nfToAddress',{address:open.message.to})}</p>}</div>
         {open.message.received>0&&<time dateTime={new Date(open.message.received).toISOString()}>{date(open.message.received)}</time>}
         <div className="xc-actions">{open.message.badges?.verified&&<span className="xc-pill"><BadgeCheck size={16}/> {accountMessage('nfVerifiedSender',"Verified sender")}</span>}{open.message.badges?.admin&&<span className="xc-pill"><ShieldCheck size={16}/> {accountMessage('nfAdministrator',"Administrator")}</span>}</div>
       </header>

@@ -566,3 +566,83 @@ test('cold offline startup opens confirmed updates only and preserves trial and 
   assert.equal((await f.store().state()).active,candidate.digest);
   assert.equal(f.calls.length,count);
 });
+
+test('desktop manual preview authenticates notes without staging, then pins a download for next launch',async t=>{
+  const f=await fixture(t);
+  await mkdir(join(f.exportRoot,'assets'));
+  const details={version:'1.9.14',features:[['key','New setting','What changed']],fixes:['Navigation']};
+  await writeFile(join(f.exportRoot,'assets/xid-update.json'),JSON.stringify(details));
+  const release=await f.publish({version:details.version});
+  f.setHosted(release);
+  const a=f.controller();
+  assert.equal((await a.prepareStartup({checkUpdates:false})).candidate.digest,f.initial.digest);
+  await assert.rejects(a.checkForUpdate({download:true}));
+  const preview=await a.checkForUpdate();
+  assert.equal(preview.action,'available');
+  assert.equal(preview.digest,release.digest);
+  assert.deepEqual(preview.notes,[{title:'New setting',description:'What changed'},{title:'Fixes & Improvements',description:'Navigation'}]);
+  assert.ok(preview.bytes>0);
+  assert.ok(!f.calls.some(url=>url.endsWith('index.html')));
+  assert.equal((await a.checkForUpdate({download:true,expectedDigest:f.latest.digest})).reason,'release-changed');
+  const staged=await a.checkForUpdate({download:true,expectedDigest:release.digest});
+  assert.equal(staged.action,'staged');
+  const state=await f.store().state();
+  assert.ok(!state.trial&&!state.active&&!state.highWater);
+  assert.equal((await f.controller().prepareStartup({expectedDigest:f.latest.digest})).trial,false);
+  const next=f.controller();
+  const result=await next.prepareStartup({expectedDigest:release.digest});
+  assert.equal(result.trial,true);
+  assert.equal(result.candidate.digest,release.digest);
+  assert.equal((await next.checkForUpdate()).action,'unavailable');
+  await next.rejectTrial(release.digest);
+  const b=f.controller();
+  await b.prepareStartup({checkUpdates:false});
+  assert.equal((await b.checkForUpdate()).reason,'previously-attempted-release');
+});
+
+test('release preview rejects a modified subresource and leaves the installed app intact',async t=>{
+  const f=await fixture(t);
+  const path='assets/xid-update.json';
+  await mkdir(join(f.exportRoot,'assets'));
+  const bytes=JSON.stringify({version:'1.9.13',features:[]});
+  await writeFile(join(f.exportRoot,path),bytes);
+  const next=await f.publish();
+  f.setHosted(next);
+  await writeFile(join(next.directory,'web',path),bytes.replace('13','14'));
+  const runtime=f.controller();
+  await runtime.prepareStartup({checkUpdates:false});
+  await assert.rejects(runtime.checkForUpdate());
+  assert.equal((await f.store().state()).trial,null);
+});
+
+test('manual approvals cannot redirect a check, bypass settings or survive a renderer change',async()=>{
+  const {createDesktopUpdates}=await import('./desktop-update-control.mjs');
+  const digest='c'.repeat(64),calls=[],requested=[];
+  const settings={autoCheck:false,autoDownload:false};
+  let instance={async checkForUpdate({download,expectedDigest}){
+    calls.push(expectedDigest);
+    return {action:download?'staged':'available',digest};
+  }};
+  let t=100;
+  const control=createDesktopUpdates({getRuntime:()=>instance,preferences:()=>settings,
+    requestRestart:value=>requested.push(value),now:()=>t});
+  await control.check({automatic:true});
+  assert.equal(calls.length,0);
+  await assert.rejects(control.check({digest}));
+  settings.autoCheck=true;
+  const both=await Promise.all([control.check({automatic:true}),control.check()]);
+  assert.deepEqual(calls,[null]);
+  assert.equal(both[0].digest,digest);
+  await control.check({automatic:true});
+  assert.equal(calls.length,1);
+  instance={...instance};
+  await assert.rejects(control.check({digest}));
+  await control.check();
+  await assert.rejects(control.check({digest:'b'.repeat(64)}));
+  await control.check({digest});
+  assert.deepEqual(requested,[digest]);
+  settings.autoDownload=true;t+=31*60*1000;
+  await control.check({automatic:true});
+  assert.deepEqual(calls,[null,null,digest,null,digest]);
+  assert.deepEqual(requested,[digest]);
+});

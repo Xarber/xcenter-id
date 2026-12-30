@@ -1,3 +1,5 @@
+import {thumbnailWork} from './thumbnail-work.mjs';
+import {selectedFriend} from './friend-directory.mjs';
 import {reserveRender,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
 import {acceptsLibraryText,editableLibraryTextLimit,libraryTextDigest,supportsLibraryText} from './library-text.mjs';
@@ -8,13 +10,16 @@ import {documentRequest,renderDocument,supportsDocument} from './document-render
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { statfsSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './secure-database.mjs';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import {fileName as nameOf, readFileInput as readInput, fileDownloadHeaders} from './file-input.mjs';
 import {appendTransferChunk, authorizedChunks, mediaHeaders, mediaRange, openFileTransfers, uploadChunkSize} from './file-transfers.mjs';
 import {openFileDigests} from './file-digests.mjs';
 import {fileRevision,openUserFileIndex} from './user-file-index.mjs';
+import {ensureFileInventory} from './user-file-inventory.mjs';
+import {serviceWriteBatch} from './service-write-batch.mjs';
+import {fileListRepairs,FileListBusy} from './file-list-repairs.mjs';
 import {setImmediate as yieldToIO} from 'node:timers/promises';
 import {openSecureFolders} from './secure-folders.mjs';
 import {photoMetadata} from './photo-metadata.mjs';
@@ -99,24 +104,28 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     clearFolderShares.run(owner,JSON.stringify(subtree.all(owner,folder,owner).map(row=>row.id)))});
   const transfers=openFileTransfers(db,key);
   const lyrics=openLyrics(db,key);
-  const hasDiskRoom=()=>{
-    if(database===':memory:')return true;
-    try{const status=diskStats(dirname(database));return status.bavail*status.bsize>=256*1024**2;}
-    catch{return false;}
+  const headroom=()=>{
+    if(database===':memory:')return Infinity;
+    try{const status=diskStats(dirname(database));return status.bavail*status.bsize-256*1024**2;}
+    catch{return -1;}
   };
+  const hasDiskRoom=(extra=0)=>headroom()>=extra;
+  const dashboardUploads=serviceWriteBatch(db);
   const digests=openFileDigests(db,key,'user_files',hasDiskRoom);
+  const indexed=ensureFileInventory(db,hasDiskRoom);
   const subtree=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
     SELECT id,1 FROM user_folders WHERE owner=? AND id=? UNION ALL
-    SELECT f.id,t.depth+1 FROM user_folders f JOIN tree t ON f.parent=t.id WHERE f.owner=? AND t.depth<8
+    SELECT f.id,t.depth+1 FROM tree t CROSS JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<8
   ) SELECT id FROM tree ORDER BY depth DESC`);
   const folderSizes=db.prepare(`WITH RECURSIVE tree(root,id,depth) AS (
     SELECT id,id,1 FROM user_folders WHERE owner=? AND parent IS ? AND (?=0 OR id NOT IN (SELECT folder FROM secure_folders))
     UNION ALL
-    SELECT t.root,f.id,t.depth+1 FROM tree t JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<8
+    SELECT t.root,f.id,t.depth+1 FROM tree t CROSS JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<8
       AND NOT EXISTS(SELECT 1 FROM secure_folders s WHERE s.folder=f.id AND (?=1 OR s.hidden_key IS NOT NULL))
-  ) SELECT tree.root,total(files.size) AS size FROM tree
-    LEFT JOIN user_file_folders link ON link.folder=tree.id
-    LEFT JOIN user_files files ON files.id=link.file AND files.owner=? GROUP BY tree.root`);
+  ) SELECT tree.root,total(files.${indexed?'bytes':'size'}) AS size FROM tree
+    ${indexed?'LEFT JOIN user_folder_totals files ON files.folder=tree.id AND files.owner=?':
+      'LEFT JOIN user_file_folders link ON link.folder=tree.id LEFT JOIN user_files files ON files.id=link.file AND files.owner=?'}
+    GROUP BY tree.root`);
   const subtreeTransfers=db.prepare(`DELETE FROM file_transfers WHERE owner=? AND (
     (committed=0 AND folder IN (SELECT value FROM json_each(?))) OR
     id IN (SELECT file FROM user_file_folders WHERE folder IN (SELECT value FROM json_each(?)))
@@ -125,7 +134,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     (SELECT file FROM user_file_folders WHERE folder IN (SELECT value FROM json_each(?)))`);
   const folderHeight=db.prepare(`WITH RECURSIVE tree(id,depth) AS (
     SELECT id,1 FROM user_folders WHERE owner=? AND id=? UNION ALL
-    SELECT f.id,t.depth+1 FROM user_folders f JOIN tree t ON f.parent=t.id WHERE f.owner=? AND t.depth<=8
+    SELECT f.id,t.depth+1 FROM tree t CROSS JOIN user_folders f ON f.parent=t.id WHERE f.owner=? AND t.depth<=8
   ) SELECT max(depth) AS depth FROM tree`);
   const directory=db.prepare('SELECT * FROM user_folders WHERE owner=? ORDER BY created,id');
   const moveFolder=db.prepare('UPDATE user_folders SET parent=? WHERE owner=? AND id=?');
@@ -137,13 +146,15 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     (SELECT file FROM user_file_folders WHERE folder IN (SELECT value FROM json_each(?)))`);
   const hiddenBytes=db.prepare(`WITH RECURSIVE tree(id) AS (
     SELECT folder FROM secure_folders WHERE owner=? AND hidden_key IS NOT NULL
-    UNION SELECT f.id FROM user_folders f JOIN tree t ON t.id=f.parent WHERE f.owner=?
-  ) SELECT total(max(1,files.size)) AS bytes FROM tree JOIN user_file_folders link ON link.folder=tree.id
-    JOIN user_files files ON files.id=link.file AND files.owner=?`);
+    UNION SELECT f.id FROM tree t CROSS JOIN user_folders f ON t.id=f.parent WHERE f.owner=?
+  ) SELECT total(${indexed?'files.charged':'max(1,files.size)'}) AS bytes FROM tree
+    ${indexed?'CROSS JOIN user_folder_totals files ON files.folder=tree.id AND files.owner=?':
+      'CROSS JOIN user_file_folders link ON link.folder=tree.id CROSS JOIN user_files files ON files.id=link.file AND files.owner=?'}`);
   const removeOwnedShares=db.prepare('DELETE FROM user_file_shares WHERE owner=? OR recipient=?');
   const detachOwnedFolders=db.prepare('UPDATE user_folders SET parent=NULL WHERE owner=?');
   const removeOwnedFolders=db.prepare('DELETE FROM user_folders WHERE owner=?');
-  const forFolder = db.prepare('SELECT f.id FROM user_files f LEFT JOIN user_file_folders link ON link.file=f.id WHERE f.owner=? AND link.folder IS ? ORDER BY f.created DESC,f.id');
+  const forFolder=db.prepare(`SELECT f.id,f.size FROM user_file_folders l CROSS JOIN user_files f ON f.id=l.file
+    WHERE f.owner=? AND l.folder=? ORDER BY f.created DESC,f.id LIMIT ?`);
   const children = db.prepare('SELECT * FROM user_folders WHERE owner=? AND parent IS ? ORDER BY created,id');
   const folderById = db.prepare('SELECT * FROM user_folders WHERE owner=? AND id=?');
   const folderCount = db.prepare('SELECT count(*) AS total FROM user_folders WHERE owner=?');
@@ -154,9 +165,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const pendingTransferForFolder = db.prepare('SELECT 1 FROM file_transfers WHERE owner=? AND folder=? AND committed=0 LIMIT 1');
   const linkFile = db.prepare('INSERT INTO user_file_folders VALUES (?,?)');
   const select = db.prepare('SELECT * FROM user_files WHERE owner=? AND id=?');
-  const currentCopy=db.prepare(`SELECT f.size,l.folder FROM user_files f
-    LEFT JOIN user_file_folders l ON l.file=f.id WHERE f.owner=? AND f.id=?`);
-  const count = db.prepare('SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
+  const count=db.prepare(indexed?
+    'SELECT coalesce(sum(charged),0) AS bytes,coalesce(sum(files),0) AS total FROM user_folder_totals WHERE owner=?':
+    'SELECT total(max(1,size)) AS bytes,count(*) AS total FROM user_files WHERE owner=?');
   const insert = db.prepare('INSERT INTO user_files VALUES (?,?,?,?,?)');
   const remove = db.prepare('DELETE FROM user_files WHERE owner=? AND id=?');
   const incomingShares=db.prepare('SELECT * FROM user_file_shares WHERE recipient=?');
@@ -171,7 +182,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const cipher = createDecipheriv('aes-256-gcm',key,envelope.subarray(0,12));
     cipher.setAAD(aad(row.owner,row.id,row.size));
     cipher.setAuthTag(envelope.subarray(12,28));
-    const plain=Buffer.concat([cipher.update(envelope.subarray(28)),cipher.final()]);
+    const body=cipher.update(envelope.subarray(28));
+    // Authenticate before reading even the name. GCM normally has no tail.
+    const tail=cipher.final();
+    const plain=tail.length?Buffer.concat([body,tail]):body;
     const nameLength=plain.readUInt16BE(0);
     return {id:row.id,created:row.created,size:row.size,name:plain.subarray(2,2+nameLength).toString(),
       ...(includeFile?{data:plain.subarray(2+nameLength)}:{})};
@@ -183,8 +197,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(aad(owner,id,size));
-    const crypt=Buffer.concat([cipher.update(Buffer.concat([length,filename,bytes])),cipher.final()]);
-    return Buffer.concat([nonce,cipher.getAuthTag(),crypt]);
+    const prefix=cipher.update(Buffer.concat([length,filename]));
+    const encrypted=cipher.update(bytes);
+    const tail=cipher.final();
+    return Buffer.concat([nonce,cipher.getAuthTag(),prefix,encrypted,tail]);
   }
   function folderKindOf(owner,id){
     const row=id&&folderById.get(owner,id);
@@ -307,7 +323,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     throw error;
   }
 
-  const fileIndex=openUserFileIndex(db,key,hasDiskRoom);
+  const fileIndex=openUserFileIndex(db,key,hasDiskRoom,indexed);
   const getLibraryFavorite=db.prepare(`
     SELECT 1 FROM user_library_favorites
     WHERE owner=? AND library=? AND file=? AND kind=?
@@ -383,24 +399,29 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     return transfer?.committed?transfers.readForRendering(transfer,res):unpack(row,true).data;
   }
   const previewBusy=res=>busyRender(res,(status,data)=>json(res,status,data));
-  async function photoPreview(res,row,authorized,guard,full=false){
-    if(row.size>128*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
-    const unchanged=watchFile(row);
-    const release=await reserveRender(row,res);
-    if(!release)return previewBusy(res);
-    try{
-      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
-      const type=mediaType(firstBytes(row),unpack(row,false).name);
+  const thumbnails=thumbnailWork();
+  async function renderRendition(row,kind,full,signal){
+    const transfer=transfers.byId.get(row.owner,row.id);
+    // Legacy files store bytes beside the name. Open that envelope only once.
+    const {name,data}=unpack(row,!transfer?.committed);
+    const head=data??transfers.read(transfer).next().value;
+    const source=()=>data??transfers.readForRendering(transfer,signal);
+    if(kind==='photos'){
+      const type=mediaType(head,name);
       const video=type?.startsWith('video/');
-      if(!video&&row.size>32*1024**2)return json(res,422,{error:'Photo preview unavailable.'});
-      const original=await renderSource(row,res);
+      if(!video&&row.size>32*1024**2)throw Error('Photo too large.');
+      const original=await source();
       const result=video?await processMedia(original,{kind:'preview',full},type):null;
       const content=result?.bytes??await photoRendition(original,full);
       const details=video?{duration:result.duration,mediaType:type}:full?await photoMetadata(original):{};
-      if(!await authorized()||guard()||!unchanged())return json(res,404,{error:'Photo unavailable.'});
-      return json(res,200,{preview:content.toString('base64'),...details});
-    }catch{return json(res,422,{error:'Photo preview unavailable.'});}
-    finally{release();}
+      return {preview:content.toString('base64'),...details};
+    }
+    const detected=detectLibraryFile(head,name,kind);
+    if(detected?.kind!==kind)return;
+    const bytes=await source();
+    const image=supportsDocument(kind)?await renderDocument(bytes,{kind,name,thumb:true,mime:detected.mime},signal):
+      await thumbnail(bytes,name,kind,detected.mime);
+    if(image)return {preview:image.toString('base64')};
   }
   function trailRows(owner,id) {
     const ancestors=[];
@@ -425,6 +446,31 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   }
 
   const unchangedFile=db.prepare('SELECT 1 FROM user_files WHERE owner=? AND id=? AND size=? AND created=? AND envelope=?');
+  const coldMember=db.prepare(`SELECT f.* FROM user_files f
+    LEFT JOIN user_file_folders l ON l.file=f.id
+    WHERE f.owner=? AND f.id=? AND f.size=? AND l.folder IS ?
+    AND NOT EXISTS(SELECT 1 FROM user_file_index x WHERE x.file=f.id)`);
+  // Reserve extra headroom for the sealed projections and SQLite pages.
+  // Repairs recheck after each yield, before the next 32 files / 1 MiB.
+  const canIndexBatch=()=>hasDiskRoom(1024*1024);
+  const prepareListing=fileListRepairs({index:fileIndex,transaction,describe,mayPersist:canIndexBatch,
+    inline(owner,id,size,folder,transient){
+      const row=coldMember.get(owner,id,size,folder);
+      if(!row)return true;
+      if(transfers.byId.get(owner,id)?.committed)return false;
+      const {name,data}=unpack(row,true);
+      indexInline(row,folder,name,data,transient);
+      return true;
+    }
+  });
+  function indexInline(row,folder,name,data,transient){
+    const sha256=digests.inline(row,data);
+    if(sha256)indexFile(row,folder,name,sha256,data,transient,{reserved:true});
+  }
+  function indexFile(row,folder,name,sha256,first,transient,budget){
+    const libraryKind=detectLibraryFile(first,name)?.kind??null;
+    fileIndex.save(row,folder,{name,sha256,libraryKind,revision:fileRevision(row,folder)},transient,budget);
+  }
   async function describe(owner,id,folder=undefined,transient) {
     const row=select.get(owner,id);
     if(!row)return null;
@@ -441,10 +487,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     }
     const sha256=await digests.get(row,contents,sameContent);
     if(!sha256||!sameContent())return null;
-    if(folder!==undefined){
-      const libraryKind=detectLibraryFile(first??firstBytes(row),entry.name)?.kind??null;
-      fileIndex.save(row,folder,{name:entry.name,sha256,libraryKind,revision:fileRevision(row,folder)},transient);
-    }
+    if(folder!==undefined)indexFile(row,folder,entry.name,sha256,first??firstBytes(row),transient);
     return {...entry,sha256};
   }
 
@@ -709,8 +752,10 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
   const revision=row=>fileRevision(row,row.parent??folderForFile.get(row.id)?.folder??null);
   function matching(owner,folder,name,except,mount){
     const folded=name.normalize('NFC').toLowerCase();
-    return [...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))]
-      .find(row=>row.id!==except&&(!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&unpack(row,false).name.normalize('NFC').toLowerCase()===folded);
+    const matches=value=>value.normalize('NFC').toLowerCase()===folded;
+    const directory=children.all(owner,folder).find(row=>row.id!==except&&
+      (!secure.lock(owner,row.id)?.hidden_key||secure.canReveal(mount.identity,row.id))&&matches(unpack(row,false).name));
+    return directory??fileIndex.findName(owner,folder,except,matches,id=>unpack(select.get(owner,id),false).name);
   }
   const finderUploadBatchSize=4;
   const libraryImport=db.prepare('SELECT folder FROM user_library_imports WHERE upload=? AND owner=?');
@@ -721,6 +766,24 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     const stored=transfers.byId.get(row.owner,row.id);
     return stored?.committed?Buffer.concat([...transfers.read(stored)]):unpack(row,true).data;
   }
+  // Keep the entry/byte cap and content selection on one consistent
+  // snapshot. Do not retain a database lock during ZIP assembly or delivery.
+  function librarySnapshot(owner,id){
+    db.exec('BEGIN');
+    try{
+      const folder=folderById.get(owner,id),kind=folderKindOf(owner,id);
+      if(!folder||!isLibraryKind(kind)||!ordinaryFolder(owner,id)||children.get(owner,id))return null;
+      const rows=forFolder.all(owner,id,libraryArchiveEntries+1);
+      if(rows.length>libraryArchiveEntries||rows.reduce((total,row)=>total+row.size,0)>libraryArchiveLimit)
+        return {tooLarge:true};
+      const files=rows.map(({id:file})=>{
+        const row=select.get(owner,file);
+        const {name}=unpack(row,false);
+        return {name,data:readFileBytes(row),favorite:!!getLibraryFavorite.get(owner,id,file,kind)};
+      });
+      return {name:unpack(folder,false).name,kind,files};
+    }finally{db.exec('ROLLBACK');}
+  }
   function importIntoFolder(owner,folder,bytes,filename,credit=0,folderId=randomUUID()){
     const name=nameOf(filename.slice(0,-'.library'.length));
     if(!name)return [422,{error:'Choose a valid library filename.'}];
@@ -728,8 +791,9 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     let archive;
     try{archive=importLibraryArchive(bytes);}
     catch{return [422,{error:'Invalid .library archive or archive limit exceeded.'}];}
-    const siblings=[...children.all(owner,folder),...forFolder.all(owner,folder).map(({id})=>select.get(owner,id))];
-    if(siblings.some(row=>unpack(row,false).name.toLowerCase()===name.toLowerCase())||
+    const matches=value=>value.toLowerCase()===name.toLowerCase();
+    if(children.all(owner,folder).some(row=>matches(unpack(row,false).name))||
+      fileIndex.findName(owner,folder,null,matches,id=>unpack(select.get(owner,id),false).name)||
       folderCount.get(owner).total>=100||destination(owner,folder).length>=8)
       return [409,{error:'A library with this name exists or the folder limit was reached.'}];
     if(archive.size>availableCapacity(owner)+credit||!hasDiskRoom())return [409,{error:'There is insufficient space for this library.'}];
@@ -1364,6 +1428,39 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
     function guardFile(id,disclose=false,touch=false){
       return guardFolder(folderForFile.get(id)?.folder,disclose,touch);
     }
+    // Only the signed-in dashboard reaches this route. Never reuse a full
+    // rendition or join another reader while a folder unlock is required.
+    async function serveRendition(row,kind,full=false){
+      const error=kind==='photos'?'Photo preview unavailable.':'Thumbnail unavailable.';
+      const unavailable=kind==='photos'?'Photo unavailable.':'No thumbnail.';
+      if(row.size>128*1024**2)return json(res,422,{error});
+      const folder=folderForFile.get(row.id)?.folder;
+      const membership=folderKindOf(owner,folder);
+      const share=!full&&!protectedFile(owner,row.id);
+      const allowed=()=>accounts.current(req)?.owner===owner&&
+        folderForFile.get(row.id)?.folder===folder&&!guardFile(row.id)&&
+        (!share||!protectedFile(owner,row.id))&&folderKindOf(owner,folder)===membership&&
+        !!unchangedFile.get(owner,row.id,row.size,row.created,row.envelope);
+      const render=signal=>renderRendition(row,kind,full,signal);
+      try{
+        let result;
+        if(share){
+          result=await thumbnails.read({row,revision:fileRevision(row,folder??null),kind,response:res,allowed,render});
+        }else{
+          const release=await reserveRender(row,res);
+          if(!release)return previewBusy(res);
+          try{if(allowed())result={data:await render(res)};}
+          finally{release();}
+        }
+        if(res.destroyed||res.writableEnded)return;
+        if(!allowed())return json(res,404,{error:unavailable});
+        if(result?.busy)return previewBusy(res);
+        if(!result?.data)return json(res,404,{error:unavailable});
+        return json(res,200,result.data);
+      }catch{
+        if(!res.destroyed&&!res.writableEnded)return json(res,422,{error});
+      }
+    }
     function visibleFolder(row){
       const status=secure.lock(owner,row.id);
       if(!status)return true;
@@ -1395,7 +1492,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       // not read file bytes or repair an index on this background path.
       const parents=new Map();
       const items=ids.map(id=>{
-        const row=currentCopy.get(owner,id);
+        const row=fileIndex.copy(owner,id);
         if(!row)return {id,available:false};
         const {folder,size}=row;
         if(!parents.has(folder)){
@@ -1405,7 +1502,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         }
         const storage=parents.get(folder);
         if(!storage)return {id,available:false};
-        return {id,available:true,storage,folder,size,sha256:digests.peek({owner,id,size})};
+        return {id,available:true,storage,folder,size,sha256:fileIndex.digest(owner,row)??digests.peek({owner,id,size})};
       });
       return json(res,200,{owner,leaseExpiresAt:session.expires,items});
     }
@@ -1475,7 +1572,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       try { input=JSON.parse(Buffer.concat(chunks).toString()); }
       catch { return json(res,422,{error:'Invalid share.'}); }
       if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-      const friend=friends.list(owner).find(({id})=>id===input?.friend);
+      const friend=selectedFriend(friends,owner,input?.friend);
       if (!friend||typeof input.file!=='string'||!fileId.test(input.file)||!select.get(owner,input.file)||protectedFile(owner,input.file)) {
         return json(res,404,{error:'File or friend unavailable.'});
       }
@@ -1620,15 +1717,14 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(folderItem&&individual&&query.get('libraryArchive')==='1'){
         if(delegated||finderView||mount||!await stillAuthorized()||guardFolder(id)||!ordinaryFolder(owner,id))
           return json(res,404,{error:'Library unavailable.'});
-        const folder=folderById.get(owner,id),kind=folderKindOf(owner,id);
-        if(!folder||!isLibraryKind(kind)||children.get(owner,id))return json(res,404,{error:'Library unavailable.'});
-        const rows=forFolder.all(owner,id).map(({id})=>select.get(owner,id));
-        if(rows.length>libraryArchiveEntries||rows.reduce((total,row)=>total+row.size,0)>libraryArchiveLimit)
-          return json(res,413,{error:'The library exceeds the archive limits.'});
         try{
-          const name=unpack(folder,false).name;
-          const archive=exportLibraryArchive(name,kind,rows.map(row=>({name:unpack(row,false).name,
-            data:readFileBytes(row),favorite:!!getLibraryFavorite.get(owner,id,row.id,kind)})));
+          const snapshot=librarySnapshot(owner,id);
+          if(!snapshot)return json(res,404,{error:'Library unavailable.'});
+          if(snapshot.tooLarge)return json(res,413,{error:'The library exceeds the archive limits.'});
+          const {name,kind,files}=snapshot;
+          const archive=exportLibraryArchive(name,kind,files);
+          if(!await stillAuthorized()||guardFolder(id)||!ordinaryFolder(owner,id))
+            return json(res,404,{error:'Library unavailable.'});
           res.writeHead(200,fileDownloadHeaders(name+'.library',archive.length));
           return res.end(archive);
         }catch{return json(res,422,{error:'Could not create the library archive.'});}
@@ -1640,26 +1736,24 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         const folder=location||null;
         let files,folderKind;
         for(let attempt=0;attempt<3&&!files;attempt++){
-          const transient=new Map();
-          let bytes=0,processed=0;
-          for(const {id} of fileIndex.missing(owner,folder)){
-            const entry=await describe(owner,id,folder,transient);
-            bytes+=entry?.size??0;
-            if(++processed%64===0||bytes>=8*1024*1024){
-              await yieldToIO();
-              bytes=0;
-              if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
-              const deniedNow=guardFolder(location,true);
-              if(deniedNow)return json(res,deniedNow.status,deniedNow);
-            }
+          let transient;
+          try{
+            transient=await prepareListing(owner,folder,async()=>await stillAuthorized()&&!guardFolder(location,true),res);
+          }catch(error){
+            if(!(error instanceof FileListBusy))throw error;
+            if(res.destroyed||res.writableEnded)return;
+            res.setHeader('Retry-After','2');
+            return json(res,429,{error:'File listing busy. Please retry.'});
           }
+          if(res.destroyed||res.writableEnded)return;
           if(!await stillAuthorized())return json(res,403,{error:'File access was revoked.'});
           const deniedAfter=guardFolder(location,true,true);
           if(deniedAfter)return json(res,deniedAfter.status,deniedAfter);
           folderKind=folder?folderKindOf(owner,folder):null;
           // One final owner + exact folder query reads only current members,
           // after checking the whole folder chain. No per-file async gap.
-          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated,transient});
+          files=fileIndex.list(owner,folder,supportsLibraryFavorites(folderKind)?folderKind:null,{mount,finderView,delegated,transient,
+            ordinary:!folder||ordinaryFolder(owner,folder)});
         }
         if(!files)return json(res,503,{error:'Folder changed during listing. Please retry.'});
         const excludeProtected=Number(delegated||finderView||offlineIndex||!!mount);
@@ -1707,23 +1801,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(delegated||mount||finderView||!isLibraryKind(kind)||kind==='library'||row.size>16*1024*1024||
           !['pdfs','music','recordings','code','notes','models','zip','vector','presentations','spreadsheets','apps'].includes(kind))
           return json(res,404,{error:'No thumbnail.'});
-        const unchanged=watchFile(row);
-        const release=await reserveRender(row,res);
-        if(!release)return previewBusy(res);
-        try{
-          if(!await stillAuthorized()||guardFile(id)||!unchanged())return json(res,404,{error:'No thumbnail.'});
-          const name=unpack(row,false).name;
-          const detected=detectLibraryFile(firstBytes(row),name,kind);
-          if(detected?.kind!==kind)return json(res,404,{error:'No thumbnail.'});
-          const data=await renderSource(row,res);
-          const image=supportsDocument(kind)?await renderDocument(data,{kind,name,thumb:true,mime:detected.mime},res):
-            await thumbnail(data,name,kind,detected.mime);
-          if(!image||!await stillAuthorized()||guardFile(id)||!unchanged()||
-            folderKindOf(owner,folderForFile.get(id)?.folder)!==kind)
-            return json(res,404,{error:'No thumbnail.'});
-          return json(res,200,{preview:image.toString('base64')});
-        }catch{return json(res,422,{error:'Thumbnail unavailable.'});}
-        finally{release();}
+        return serveRendition(row,kind);
       }
       const previewRequested=['preview','text','document','vector','appInfo','zip','audioMetadata','lyrics','media'].some(key=>query.has(key));
       const libraryKind=folderKindOf(owner,folderForFile.get(id)?.folder);
@@ -1751,7 +1829,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         if(saved)return json(res,200,{lyrics:saved});
         return audioPreviewMetadata(res,row,stillAuthorized,()=>guardFile(id),true);
       }
-      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return photoPreview(res,row,stillAuthorized,()=>guardFile(id),query.get('preview')==='full');
+      if(!delegated&&!mount&&!finderView&&['1','full'].includes(query.get('preview'))&&parentKind==='photos')return serveRendition(row,'photos',query.get('preview')==='full');
       if(!delegated&&!mount&&!finderView&&query.get('text')==='1'&&supportsLibraryText(parentKind,unpack(row,false).name))return textPreview(res,row,stillAuthorized,()=>guardFile(id),parentKind);
       const doc=!delegated&&!mount&&!finderView&&documentRequest(query,parentKind);
       if(doc){
@@ -2033,7 +2111,7 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
         return [200,{ok:true,kind:'regular'}];
       }
       if(children.get(owner,id)||pendingTransferForFolder.get(owner,id))return [409,{error:'Remove subfolders or finish uploads before converting.'}];
-      const entries=forFolder.all(owner,id).map(({id:file})=>{
+      const entries=forFolder.all(owner,id,-1).map(({id:file})=>{
         const entry=select.get(owner,file);
         return entry?{id:file,detectedKind:detectLibraryFile(firstBytes(entry),unpack(entry,false).name,requestedKind)?.kind??null}:{id:file,detectedKind:null};
       });
@@ -2219,34 +2297,65 @@ export function createAccountFiles({ database, key, accounts, origin, friends, u
       if(req.aborted||res.destroyed||current?.owner!==owner||current.hash!==identity.hash||!secureFoldersEnabled()||guardFolder(folder,false,true))
         return json(res,403,{error:'Folder access changed. Try again.'});
     }
-    db.exec('BEGIN IMMEDIATE');
-    try{
+    // Only ordinary dashboard inserts share a disk commit (up to 8 x
+    // 128 KiB). Each owns its request, quota, session and savepoint.
+    // No browser response is emitted until the outer commit succeeds.
+    const queued=!foldersRoute&&!delegated&&!mount&&!targetKind&&bytes.length<=128*1024&&
+      (folder===null||ordinaryFolder(owner,folder));
+    function createEntry(){
+      if(queued){
+        const current=accounts.current(req);
+        if(req.aborted||res.destroyed||current?.owner!==owner||current.hash!==identity.hash)
+          return [403,{error:'File access was revoked.'}];
+        if(folder&&(!ordinaryFolder(owner,folder)||folderKindOf(owner,folder)))
+          return [409,{error:'Folder changed. Try again.'}];
+      }
+      const available=foldersRoute?0:headroom();
+      if(!(available>=0))return [503,{error:'File storage is temporarily unavailable.'}];
       const breadcrumbs=destination(owner,folder);
-      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,createName)||mount&&matching(owner,folder,createName,null,mount)){db.exec('ROLLBACK');return json(res,404,{error:'Folder unavailable.'});}
+      if(!breadcrumbs||guardFolder(folder)||!delegated&&foldersRoute&&secure.hidden(owner,createName)||mount&&matching(owner,folder,createName,null,mount))return [404,{error:'Folder unavailable.'}];
       const next=protection?.id??randomUUID();
       if(foldersRoute){
         if(breadcrumbs.length>=8||folderCount.get(owner).total>=100){
-          db.exec('ROLLBACK');return json(res,409,{error:'Folder limit reached.'});
+          return [409,{error:'Folder limit reached.'}];
         }
         folderInsert.run(next,owner,folder,Date.now(),pack(owner,next,createName,bytes,0));
         if(protection)secure.insert(owner,protection);
       } else {
         if(bytes.length>remaining(owner)){
-          db.exec('ROLLBACK');return json(res,409,{error:'Account file storage is full.'});
+          return [409,{error:'Account file storage is full.'}];
         }
-        insert.run(next,owner,Date.now(),bytes.length,pack(owner,next,name,bytes));
+        const row={id:next,owner,created:Date.now(),size:bytes.length,envelope:pack(owner,next,name,bytes)};
+        insert.run(row.id,owner,row.created,row.size,row.envelope);
         if(folder) linkFile.run(next,folder);
         if(adoptedKind)setFolderKind(owner,folder,adoptedKind);
+        // The link trigger invalidates old projections, so publish only after
+        // finalizing membership. Reuse these bytes while they're still hot.
+        // Larger inputs stay on the yielding reader path.
+        if(row.size<=1024*1024&&available>=1024*1024+row.size){
+          // A new file has no pre-existing digest. Store it once inside
+          // the sealed listing. Streaming readers keep their own cache.
+          indexFile(row,folder,name,createHash('sha256').update(bytes).digest('hex'),bytes,undefined,{reserved:true,insert:true});
+        }
       }
-      db.exec('COMMIT');
-      return json(res,201,{id:next,...(adoptedKind?{folderKind:adoptedKind}:{})});
-    } catch(error){db.exec('ROLLBACK');if(error.status)return json(res,error.status,{error:error.message});throw error;}
+      return [201,{id:next,...(adoptedKind?{folderKind:adoptedKind}:{})}];
+    }
+    let outcome;
+    try{
+      if(queued)await dashboardUploads.submit('dashboard',()=>{outcome=createEntry();});
+      else outcome=transaction(createEntry);
+    }catch(error){
+      if(error.status)return json(res,error.status,{error:error.message});
+      throw error;
+    }
+    return json(res,...outcome);
   };
   return Object.assign(handle,{
     isFolderPasskey:id=>secure.hasCredential(id),
     folderCredentialIds:owner=>secure.credentialIds(owner),
     fileBytes:owner=>count.get(owner).bytes+transfers.reserved(owner),
     removeAccount:owner=>transaction(()=>{
+      thumbnails.forget(owner);
       removeOwnerShareUploadGrants.run(owner);
       removeOwnedShares.run(owner,owner);
       removeOwnedFiles.run(owner);

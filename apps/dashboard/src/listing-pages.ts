@@ -3,6 +3,11 @@
 // small-screen limit. Never opt arbitrary account endpoints or drafts in here.
 export const maxListingBytes=96*1024*1024;
 export const listingPageChars=256*1024;
+// Durable edits have their own bounded, conflict-checked journal. File upload
+// chunks and other screen values do not qualify for the larger edit budget.
+const journals=new Set(['pending-edits-v1','pending-mail-drafts-v1','pending-reminders-v1','pending-contacts-v1','pending-calendar-v1']);
+export const isEditJournal=(id:string)=>journals.has(id);
+export const isEditPath=(path:string)=>path.startsWith('outbox/')&&isEditJournal(path.slice(7));
 export function isDirectoryListing(path:string){
   return /^(calendar|contacts|reminders)$/.test(path)||
     /^files:(null|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.test(path);

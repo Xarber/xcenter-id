@@ -48,7 +48,7 @@ export function accountMetadata(profileKey){
 
 // Preserve the deployed profile-v1 envelope for both ordinary account writes
 // and the copy-only metadata migration. The username is the lookup key.
-const profilePrefix='profile-v1:';
+export const profilePrefix='profile-v1:';
 const profileContext=(owner,username)=>Buffer.from(JSON.stringify(['authnjs.profile.v1',owner,username]));
 export function profileEnvelope(key,owner,username,fields){
   const nonce=randomBytes(12);

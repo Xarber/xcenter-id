@@ -78,7 +78,7 @@ export function appConfiguration({accounts,registry,applicationData}){
       const updated=view(lookup());
       return answer(200,{configuration:updated,revision:fingerprint(updated)});
     }catch(error){
-      if(error.status>=500||error.code?.startsWith('ERR_SQLITE'))return answer(503,{error:'Configuration could not be saved. Try again.'});
+      if(error.status>=500||error.code?.startsWith('SQLITE_'))return answer(503,{error:'Configuration could not be saved. Try again.'});
       return answer(error.status??422,{error:error.message});
     }
   };

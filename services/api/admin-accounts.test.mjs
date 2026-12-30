@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync } from './fixtures/database.mjs';
 import { test } from 'node:test';
 import { createAccounts } from './accounts.mjs';
 
@@ -233,9 +233,18 @@ test('admin moderation and support enforce role, ownership and one mailbox reply
   assert.equal((await (await get('me','member')).json()).account.profile.username,'fixture');
   assert.equal((await post('username-change','member',{action:'request',username:'fixtureupdated'})).status,200);
   const {request}=await (await get('username-change','member')).json();
+  assert.deepEqual(Object.keys(request).sort(),['confirmed','expires','id','proposed']);
+  assert.equal(request.proposed,'fixtureupdated');
+  assert.equal(request.confirmed,0);
+  assert.deepEqual((await (await get('admin/username-changes','recent')).json()).requests,[]);
+  assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM username_change_requests').get()),/fixture/);
   assert.equal((await post('admin/username-changes','recent',{action:'approve',id:request.id})).status,404);
   assert.equal((await post('username-change','other',{action:'confirm',id:request.id})).status,404);
   assert.equal((await post('username-change','member',{action:'confirm',id:request.id})).status,200);
+  assert.deepEqual((await (await get('admin/username-changes','recent')).json()).requests,
+    [{id:request.id,previous:'fixture',proposed:'fixtureupdated',expires:request.expires}]);
+  assert.deepEqual(await Array.fromAsync(service.searchAdminUsernameChanges('updated')),
+    [{id:request.id,username:'fixture',title:'@fixture → @fixtureupdated'}]);
   assert.equal((await post('admin/username-changes','member',{action:'approve',id:request.id})).status,403);
   assert.equal((await post('admin/username-changes','recent',{action:'approve',id:request.id})).status,200);
   assert.equal(service.identity('member').username,'fixtureupdated');
@@ -715,7 +724,7 @@ test('indexed lookups re-evaluate session locks, revoked addresses, permissions 
       ['SELECT address FROM verified_emails WHERE owner=? ORDER BY verified','verified_emails_by_owner'],
       ['DELETE FROM account_sessions WHERE expires<=?','account_sessions_expiry'],
     ]){
-      const plan=db.prepare('EXPLAIN QUERY PLAN '+sql).all();
+      const plan=db.prepare('EXPLAIN QUERY PLAN '+sql).all(...Array((sql.match(/\?/g)??[]).length).fill(null));
       assert.ok(plan.some(entry=>entry.detail.includes(index)),JSON.stringify(plan));
       assert.ok(!plan.some(entry=>entry.detail.startsWith('SCAN ')),JSON.stringify(plan));
     }

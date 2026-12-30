@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only used by the private loopback fixture with freshly generated identities.
 import {randomBytes,randomUUID} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {join} from 'node:path';
 import {fixtureWriter} from './app-record-capacity.mjs';
 import {openRegistry} from '../registry.mjs';

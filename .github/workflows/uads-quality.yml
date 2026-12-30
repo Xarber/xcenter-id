@@ -61,6 +61,7 @@ jobs:
           sparse-checkout: |
             /services/api/
             /packages/protected-storage/
+            /apps/dashboard/modules/xid-protection/
             /config/performance-budgets.json
       - uses: actions/setup-node@v4
         with:
@@ -83,7 +84,7 @@ jobs:
           set -euo pipefail
           jar="$(find "$ANDROID_HOME/platforms" -mindepth 2 -maxdepth 2 -name android.jar -print | sort -V | tail -n 1)"
           test -f "$jar"
-          javac --release 17 -cp "$jar" -d "$RUNNER_TEMP/custody" packages/protected-storage/android/*.java
+          javac --release 17 -cp "$jar" -d "$RUNNER_TEMP/custody" apps/dashboard/modules/xid-protection/android/src/main/java/it/xcenter/pilot/*.java
           node packages/protected-storage/checks/interop.mjs android
       - name: Exercise local account isolation under concurrency
         run: |
@@ -97,7 +98,11 @@ jobs:
           node scripts/measure-capacity.mjs --smoke --pins
           node scripts/measure-capacity.mjs --smoke --app-records
           node scripts/measure-capacity.mjs --smoke --app-writes
+          node scripts/measure-capacity.mjs --smoke --listing=parallel
+          node scripts/measure-tracked-history.mjs
           node scripts/measure-capacity.mjs --smoke --permissions
+          node scripts/measure-capacity.mjs --smoke --large-accounts
+          node scripts/measure-capacity.mjs --smoke --large-accounts --bursts
       - run: npm audit --audit-level=moderate
   desktop:
     runs-on: ubuntu-latest
@@ -129,6 +134,7 @@ jobs:
           python3 deploy/xcenter/backup/verify-snapshot.test.py
           bash -n deploy/xcenter/backup/xcenter-id-backup
           python3 apps/dashboard/scripts/verify-mobile-signing-revision.test.py
+          python3 apps/dashboard/scripts/verify-mobile-artifact.test.py
           bash -n scripts/publish-nightly.sh
           bash -n scripts/plan-production-deployment.sh
           bash -n deploy/xcenter/production-readiness.sh
@@ -139,7 +145,7 @@ jobs:
   desktop-runtime:
     # Exercise Electron from the existing dependency lock, without packaging an installer.
     if: github.event_name == 'workflow_dispatch' && github.workflow == 'UADS source quality'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 8
     defaults:
       run:
@@ -150,15 +156,15 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             apps/desktop
-            packages/protected-storage/apple
+            apps/dashboard/modules/xid-protection/ios/Host
       - name: Check signed-host source on Apple targets
         working-directory: .
         run: |
           set -euo pipefail
           swiftc -target arm64-apple-macosx13.0 -swift-version 6 -warnings-as-errors \
-            -typecheck packages/protected-storage/apple/*.swift
+            -typecheck apps/dashboard/modules/xid-protection/ios/Host/*.swift
           xcrun --sdk iphoneos swiftc -sdk "$(xcrun --sdk iphoneos --show-sdk-path)" -target arm64-apple-ios16.0 \
-            -swift-version 6 -warnings-as-errors -typecheck packages/protected-storage/apple/*.swift
+            -swift-version 6 -warnings-as-errors -typecheck apps/dashboard/modules/xid-protection/ios/Host/*.swift
       - uses: actions/setup-node@v4
         with:
           node-version: '24'

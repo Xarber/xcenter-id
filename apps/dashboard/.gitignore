@@ -2,3 +2,6 @@ node_modules/
 .expo/
 dist/
 .env*
+# Expo generates both trees. Sources in modules/ remain tracked and fingerprinted.
+/ios/
+/android/

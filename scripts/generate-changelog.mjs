@@ -9,7 +9,7 @@ const technicalNotes = {};
 const heading = [
   '# X-Center ID changelog',
   '',
-  'This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.',
+  'This archive covers the original service and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.',
   'Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).',
   '',
 ].join('\n');
@@ -30,7 +30,7 @@ const sections = releases.map((release, index) => {
     }),
   };
   return [
-    '## '+(release.legacy?'AuthNJS ':'')+release.version+' · '+release.date,
+    '## '+(release.legacy?'Legacy ':'')+release.version+' · '+release.date,
     '', release.status, '', '### '+release.title, '',
     ...release.features.map(([, title, item])=>'- **'+title+'**. '+item),
     '', ...(release.fixes.length ? ['### Fixes & Improvements','', ...release.fixes.map(item=>'- '+item),''] : []),

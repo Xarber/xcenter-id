@@ -1,0 +1,13 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'it.xcenter.pilot'
+version = '1.0.0'
+android {
+  namespace "it.xcenter.pilot"
+  defaultConfig {
+    versionCode 1
+    versionName '1.0.0'
+  }
+}

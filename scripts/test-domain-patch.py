@@ -11,7 +11,7 @@ with tempfile.TemporaryDirectory() as output:
     fixture = Path(output)
     target = fixture / "target.json"
     target.write_text(json.dumps(dict(identity="identity.example.org",
-                                      mail="mail.example.org", masked="relay.example.org")))
+                                      mailRoot="example.org", mail="mail.example.org", masked="relay.example.org")))
     patch = subprocess.check_output([sys.executable, root / "scripts/domain-patch.py", target])
     files = ("apps/dashboard/src/service-domains.ts", "apps/dashboard/src/mail-client-settings.ts",
              "services/api/service-domains.mjs", "apps/dashboard/app.json")
@@ -37,5 +37,10 @@ assert.ok(aliasRoute.test('/account/mail/aliases/user@relay.example.org'));
 assert.ok(primaryAddress.test('user@mail.example.org'));
 assert.ok(!primaryAddress.test('user@mailXexample.org'));
 assert.ok(verificationSender.test('verify@mail.example.org'));
+assert.ok(verificationSender.test('verify@management.example.org'));
+assert.ok(verificationSender.test('verify@example.org'));
+assert.ok(!verificationSender.test('verify@exampleXorg'));
+assert.ok(!verificationSender.test('verify@management.invalid'));
+assert.ok(!verificationSender.test('verify@management.xcenter.it'));
 console.log('Isolated domain checks passed');
 """)

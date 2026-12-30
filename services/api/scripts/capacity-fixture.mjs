@@ -8,18 +8,21 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {monitorEventLoopDelay,performance} from 'node:perf_hooks';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {accountMetadata} from '../account-metadata.mjs';
 import {createAccountFiles} from '../account-files.mjs';
 import {createHostedDav} from '../hosted-dav.mjs';
 import {openMailCredentials} from '../mail-credentials.mjs';
 import {openMailStore} from '../mail-store.mjs';
 import {mailboxPage} from '../mailbox-views.mjs';
+import {handleInbox} from '../mail-routes.mjs';
 import {mailboxHost} from '../service-domains.mjs';
 
 assert.ok(process.send,'Use measure-capacity.mjs');
 const small=process.argv[2]==='smoke';
 const sessionMode=process.argv[3]==='sessions';
+const cold=process.argv[5]==='bursts';
+let startEdits,finishEdits;
 const origin='https://capacity.invalid';
 const dimensions=small
   ?{accounts:1000,active:8,indexRows:5000,events:8,messages:12,files:5,fileBytes:2048}
@@ -106,6 +109,7 @@ const server=createServer((req,res)=>{
       if(!url.pathname.startsWith('/account/')&&url.pathname!=='/records'&&url.pathname!=='/edit')
         assert.equal(dashboard.accounts.current(req)?.owner,u.owner);
     }
+    if(cold&&url.pathname==='/account/inbox')return handleInbox(req,res,url.pathname,dashboard.accounts,mail);
     if(url.pathname==='/inbox')return send(mail.page(u.owner));
     if(url.pathname==='/mailbox')return send(await mailboxPage(mail,u.owner,url.searchParams));
     if(url.pathname==='/calendar'||url.pathname==='/contacts'){
@@ -126,18 +130,63 @@ server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const root='http://127.0.0.1:'+server.address().port;
 const content=Buffer.alloc(dimensions.fileBytes,65).toString('base64');
-for(const [n,u] of users.entries()){
-  for(let i=0;i<dimensions.files;i++){
-    const response=await fetch(root+'/account/files',{method:'POST',
-      headers:{origin,'content-type':'application/json','x-authnjs-request':'account-consent','x-fixture-key':runKey,'x-fixture-user':String(n)},
-      body:JSON.stringify({name:u.username+'-file-'+i+'.txt',content})});
-    assert.equal(response.status,201,await response.text());
+async function upload(n,path,body){
+  const response=await fetch(root+'/account/files'+path,{method:'POST',redirect:'error',signal:AbortSignal.timeout(30000),
+    headers:{origin,'content-type':'application/json','x-authnjs-request':'account-consent','x-fixture-key':runKey,'x-fixture-user':String(n)},
+    body:JSON.stringify(body)});
+  const result=await response.json();
+  assert.equal(response.status,201,result.error);
+  assert.ok(result.id);
+  return result.id;
+}
+const listing=process.argv[6];
+const uploadStart=performance.now();
+const seedFile=(n,i)=>upload(n,'',{name:users[n].username+'-file-'+i+'.txt',content});
+if(listing==='parallel'){
+  // Round-robin accounts so concurrent requests contend for a commit but
+  // never accidentally benchmark only one session.
+  let position=0;
+  dimensions.uploadWorkers=Math.min(16,users.length);
+  await Promise.all(Array.from({length:dimensions.uploadWorkers},async()=>{
+    while(position<dimensions.files*users.length){
+      const offset=position++;
+      await seedFile(offset%users.length,Math.floor(offset/users.length));
+    }
+  }));
+}else{
+  for(const n of users.keys())for(let i=0;i<dimensions.files;i++)await seedFile(n,i);
+}
+let indexedFiles;
+if(listing){
+  dimensions.uploadMs=Math.round(performance.now()-uploadStart);
+  dimensions.listing=listing;
+  const inspection=new DatabaseSync(join(work,'user-files.sqlite'));
+  const count=inspection.prepare('SELECT count(*) n FROM user_file_index');
+  indexedFiles=()=>count.get().n;
+  if(listing==='legacy'){
+    // Only this disposable fixture. Reproduce accounts written before both indexes.
+    inspection.exec('BEGIN IMMEDIATE; DELETE FROM user_file_index; DELETE FROM file_content_digests; COMMIT');
+  }else if(listing==='indexed'){
+    for(let n=0;n<users.length;n++){
+      const response=await fetch(root+'/account/files',{headers:{'x-fixture-key':runKey,'x-fixture-user':String(n)}});
+      assert.equal(response.status,200);
+      assert.equal((await response.json()).files.length,dimensions.files);
+    }
   }
+  dimensions.initialIndexed=indexedFiles();
+  if(listing==='legacy')assert.equal(dimensions.initialIndexed,0);
+  if(listing==='indexed')assert.equal(dimensions.initialIndexed,dimensions.active*dimensions.files);
+}
+if(process.argv[4]==='large'){
+  const {fillLargeAccounts,burstFixture}=await import('./large-account-capacity.mjs');
+  await fillLargeAccounts({database:join(work,'user-files.sqlite'),users,mail,dimensions,small,upload,cold});
+  if(cold)startEdits=burstFixture({users,mail,maildb,dimensions});
 }
 const latency=monitorEventLoopDelay({resolution:10});
 let cpu,active;
 process.on('message',request=>{
-  if(request==='start'){
+  if(request==='start'||request==='burst'){
+    if(request==='burst')finishEdits=startEdits();
     latency.enable();latency.reset();
     cpu=process.cpuUsage();active=performance.eventLoopUtilization();
     process.send({ok:true});
@@ -147,7 +196,9 @@ process.on('message',request=>{
     latency.disable();
     const round=n=>Number(n.toFixed(2));
     const memory=process.memoryUsage();
-    process.send({cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
+    const concurrentWrites=finishEdits?.();
+    finishEdits=null;
+    process.send({indexedFiles:indexedFiles?.(),concurrentWrites,cpuMs:round((usage.user+usage.system)/1000),eventLoopBusy:round(elu.utilization),
       loopDelayP99Ms:latency.count?round(latency.percentile(99)/1e6):null,loopDelayMaxMs:latency.count?round(latency.max/1e6):null,
       heapMiB:round(memory.heapUsed/1048576),externalMiB:round(memory.external/1048576),
       rssMiB:round(memory.rss/1048576),peakMiB:round(process.resourceUsage().maxRSS/1024)});
@@ -158,4 +209,4 @@ process.on('message',request=>{
   }
 });
 process.once('disconnect',()=>process.exit(1));
-process.send({root,runKey,dimensions,users:users.map(({username,basic})=>({username,basic}))});
+process.send({root,runKey,dimensions,users:users.map(({username,basic,leaf,album})=>({username,basic,leaf,album}))});

@@ -1,4 +1,4 @@
-import {isDirectoryListing,listingPageChars,readListing,writeListing} from './listing-pages';
+import {isDirectoryListing,isEditPath,listingPageChars,readListing,writeListing} from './listing-pages';
 import {checkLeases,unchangedCopy} from './offline-leases';
 import {markStaleCopies,downloadsUpdated} from './offline-copy-refresh';
 import {receiveDownload,requireDownloadSpace} from './offline-download';
@@ -38,6 +38,10 @@ async function directory(owner:string){
   return new Directory(await module.offlineDirectory(owner));
 }
 
+// Expo checks a new File's permissions before it exists on Android. Create
+// through the writable private directory, keeping the rename on the same volume.
+const pendingFile=(root:Directory)=>root.createFile('pending-'+randomUUID(),null);
+
 const nativeCacheKey=(token:string,path:string)=>credentialHash('offline:'+token+':'+path)
   .then(hash=>hash.slice(0,36)+'.json');
 
@@ -51,10 +55,9 @@ async function snapshotKey(owner:string,token:string,path:string){
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
   if(serialized?.length>listingPageChars&&isDirectoryListing(path)){
-    const temporary=new File(await directory(owner),'pending-'+randomUUID());
     const key=await snapshotKey(owner,token,path);
+    const temporary=pendingFile(await directory(owner));
     try{
-      temporary.create();
       const writer=temporary.open();
       try{
         await writeListing(writer,serialized,randomUUID(),async (page,additionalData)=>
@@ -65,7 +68,7 @@ export async function saveNativeDashboardRead(owner:string,token:string,path:str
     return;
   }
   const rendition=path.startsWith('preview/')&&!path.startsWith('preview/thumb-');
-  const edits=['pending-edits-v1','pending-mail-drafts-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>path==='outbox/'+name);
+  const edits=isEditPath(path);
   if(!rendition&&!edits&&(!serialized||serialized.length>1024*1024)){
     if(path.startsWith('outbox/'))throw new Error('Offline draft exceeds storage limit.');
     return;
@@ -74,9 +77,8 @@ export async function saveNativeDashboardRead(owner:string,token:string,path:str
   if((rendition||edits)&&(!bytes.length||bytes.length>maxPreviewBytes))throw new Error('Offline rendition exceeds storage limit.');
   const root=await directory(owner);
   const target=await nativeCacheKey(token,path);
-  const temporary=new File(root,'pending-'+randomUUID());
+  const temporary=pendingFile(root);
   try{
-    temporary.create();
     const sealed=await aesEncryptAsync(bytes,await snapshotKey(owner,token,path));
     await temporary.write('xid1:'+await sealed.combined('base64'));
     await bridge()!.commitOfflineFile!(owner,temporary.name,target);
@@ -183,9 +185,8 @@ function catalogAccess(key:CatalogKey):CatalogAccess{
 }
 
 async function replaceDescriptor(root:Directory,track:DeviceOfflineTrack,access:CatalogAccess){
-  const temp=new File(root,'pending-'+randomUUID());
+  const temp=pendingFile(root);
   try{
-    temp.create();
     await temp.write(await encodeDescriptor(track,track.owner,access));
     await bridge()!.commitOfflineFile!(track.owner,temp.name,track.id+'.json');
   }finally{if(temp.exists)temp.delete();}
@@ -236,6 +237,15 @@ export async function nativeOfflineTracks(owner:string,token:string):Promise<Dev
   scans.set(scope,result);
   try{return await result;}
   finally{if(scans.get(scope)===result)scans.delete(scope);}
+}
+
+// Directory views only need their own file IDs. Share an already running
+// full examination, otherwise let readTracks open just the matching manifests.
+export async function nativeFolderTracks(owner:string,token:string,ids:ReadonlySet<string>){
+  if(!ids.size)return [];
+  const pending=scans.get(owner+':'+token);
+  if(pending)return (await pending).filter(track=>ids.has(track.id));
+  return serialize(owner,()=>readTracks(owner,token,ids));
 }
 
 async function applyLeases(owner:string,token:string,decisions:Awaited<ReturnType<typeof checkLeases<DeviceOfflineTrack>>>,
@@ -314,6 +324,9 @@ function verifyDescriptor(value:any,owner:string,folder:string|null,id:string,st
   return value;
 }
 
+// A batch shares one controller. One orphan sweep per batch is sufficient
+// because publication is serialized and unfinished downloads are cleaned below.
+const swept=new WeakSet<AbortController>();
 export async function downloadNativeTrack(owner:string,token:string,folder:string|null,id:string,wifiOnly:boolean,
   onProgress:(received:number,size:number)=>void,favorite=false,storage:'music'|'file'='music',operation=new AbortController()){
   if(active.has(owner))throw new Error('An offline download is already running.');
@@ -332,11 +345,14 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
       if(!kg)throw Error('Offline storage was cleared.');
       return kg;
     });
-    const tracks=await nativeOfflineTracks(owner,token);
-    const previous=tracks.find(item=>item.id===id);
-    const published=new Set(manifests(root).map(item=>item.name.slice(0,-5)));
-    for(const entry of root.list()){
-      if(entry instanceof File&&orphanDownload(entry.name,published,entry.modificationTime))entry.delete();
+    if(!swept.has(operation)){
+      const entries=root.list();
+      const published=new Set(entries.filter(item=>item instanceof File&&item.name.endsWith('.json'))
+        .map(item=>item.name.slice(0,-5)));
+      for(const entry of entries){
+        if(entry instanceof File&&orphanDownload(entry.name,published,entry.modificationTime))entry.delete();
+      }
+      swept.add(operation);
     }
     signal.throwIfAborted();
     if(await activeOfflineOwner(token)!==owner)throw new Error('Offline storage was cleared.');
@@ -350,8 +366,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(!response.ok||!response.body||!suffix||response.url&&!response.url.startsWith(accountHost+'/account/files/')){
       throw new Error('Could not download this file.');
     }
-    media=new File(root,'pending-'+randomUUID());
-    media.create();
+    media=pendingFile(root);
     const writer=media.open();
     let received:number,checksum:string;
     try{
@@ -374,8 +389,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(typeof audio?.artwork==='string'&&audio.artwork.length<=352000&&/^[A-Za-z0-9+/]+={0,2}$/.test(audio.artwork)){
       const content=Uint8Array.from(atob(audio.artwork),char=>char.charCodeAt(0));
       if(content[0]===0xff&&content[1]===0xd8&&content.at(-2)===0xff&&content.at(-1)===0xd9){
-        art=new File(root,'pending-'+randomUUID());
-        art.create();
+        art=pendingFile(root);
         await art.write(content);
         track.artwork=id+'-'+checksum+'.jpg';
       }
@@ -394,6 +408,11 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
       signal.throwIfAborted();
       await saveNativeDashboardRead(owner,token,'preview/thumb-'+id,{checksum,jpeg,expires:latest.leaseExpiresAt}).catch(()=>{});
     }
+    // Only rendered documents require the owner-wide preview budget. For
+    // photos and other raw files, look up the previous descriptor directly.
+    const tracks=rendered?await nativeOfflineTracks(owner,token):
+      await nativeFolderTracks(owner,token,new Set([id]));
+    const previous=tracks.find(item=>item.id===id);
     if(rendered){
       signal.throwIfAborted();
       const previewBytes=new TextEncoder().encode(JSON.stringify(rendered)).byteLength;
@@ -402,8 +421,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
           .then(()=>{track.rendered=true;track.previewBytes=previewBytes;}).catch(()=>{});
       }
     }
-    descriptor=new File(root,'pending-'+randomUUID());
-    descriptor.create();
+    descriptor=pendingFile(root);
     await descriptor.write(await encodeDescriptor(track,owner,catalogAccess(deviceKey)));
     const commit=bridge()?.commitOfflineFile;
     if(!commit)throw new Error('Offline music requires a compatible installed dashboard.');

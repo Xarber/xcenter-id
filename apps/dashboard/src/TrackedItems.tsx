@@ -5,6 +5,7 @@ import {accountLocale,accountMessage,localizedProblem} from './account-locale';
 import {useEffect,useRef,useState} from 'react';
 import {Image,Switch,useWindowDimensions,View,Text,Pressable,TextInput,Linking,Platform,PermissionsAndroid} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
+import {alertUser,prepareAlerts} from './alert-delivery';
 import ItemMap,{type Pin} from './ItemMap';
 import AppIcon from './AppIcon';
 import {pickItemPhoto} from './item-photo';
@@ -26,27 +27,10 @@ type Item={id:string;client:string;revision:number;updated:number;actor:string;f
   alerts?:{mode:string;low:number;until_ms:number;left_count:number;seen:number}};
 type App={client:string;name:string;icon?:string};
 type Listing={events:{kind:string;pending:number}[];pushKey:string;items:Item[];apps:App[];friends:{id:string;name:string}[]};
-type Props={settings?:boolean;compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
+type Props={compact?:boolean;openItems?:()=>void;offline:boolean;accountHost?:string;request:(path:string,data?:object)=>Promise<any>;colors:{ink:string;muted:string;line:string;accent:string;danger?:string}};
 const icons=['cube','bicycle','car','headset','key','bag','phone-portrait','watch','location','speedometer','thermometer','battery-half','information-circle'] as const;
 const glyph=(name:string)=>icons.find(x=>x===name)??'cube';
 
-const native=Platform.OS!=='web'?requireOptionalNativeModule('XIDFileDrop'):null;
-async function enableAlerts(){
-  if(Platform.OS==='web')return 'Notification' in window&&await Notification.requestPermission()==='granted';
-  if(Platform.OS==='android')return !!native?.postItemAlert&&(Number(Platform.Version)<33||
-    await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)==='granted');
-  return !!await native?.enableItemAlerts?.();
-}
-async function alertUser(message:string){
-  if(Platform.OS==='web'){
-    if(!('Notification' in window)||Notification.permission!=='granted')return false;
-    const sw=await navigator.serviceWorker?.getRegistration();
-    if(sw)await sw.showNotification('X-Center ID',{body:message});
-    else new Notification('X-Center ID',{body:message});
-    return true;
-  }
-  return !!await native?.postItemAlert?.(message);
-}
 async function locate(){
   if(Platform.OS==='web')return new Promise<number[]>((resolve,reject)=>{
     navigator.geolocation.getCurrentPosition(p=>resolve([p.coords.latitude,p.coords.longitude]),reject,
@@ -61,7 +45,7 @@ async function locate(){
   if(!module?.locate)throw Error('Location unavailable');
   return await module.locate() as number[];
 }
-export default function TrackedItems({settings,compact,openItems,offline,accountHost,request,colors:c}:Props){
+export default function TrackedItems({compact,openItems,offline,accountHost,request,colors:c}:Props){
   const [list,setList]=useState<Listing>(),[selected,select]=useState(''),[edit,setEdit]=useState<Item>(),
     [history,setHistory]=useState<Item[]>([]),[error,report]=useState(''),
     [busy,setBusy]=useState(false),[lat,setLat]=useState(''),[lon,setLon]=useState('');
@@ -115,7 +99,7 @@ export default function TrackedItems({settings,compact,openItems,offline,account
     setList(result);
     // Drop a selection if access is withdrawn while this screen is open.
     select(previous=>previous&&result.items.some(item=>item.id===previous)?previous:'');
-    if(offline||settings)return;
+    if(offline)return;
     for(const event of result.events){
       if(!event.pending||version!==epoch.current)continue;
       if(await alertUser(event.kind==='friends'?accountMessage('alertFriend','New friend request.'):accountMessage('alertApps','Connected app access changed.')).catch(()=>false))
@@ -166,26 +150,10 @@ export default function TrackedItems({settings,compact,openItems,offline,account
     finally{setBusy(false);}
   }
   async function configureAlerts(enabled:boolean,payload:object){
-    if(enabled&&!await enableAlerts().catch(()=>false))return report(accountMessage('alertsUnavailable','Notifications are unavailable or disabled on this device.'));
-    let pushError=false;
-    if(Platform.OS==='web'&&enabled){
-      try{
-        const reg=await navigator.serviceWorker?.getRegistration();
-        if(reg?.pushManager){
-          const sub=await reg.pushManager.getSubscription()??await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:list!.pushKey});
-          await request(endpoint,{action:'subscribe',endpoint:sub.endpoint});
-        }else pushError=true;
-      }catch{pushError=true;}
-    }
-    if(native?.scheduleItemAlerts&&enabled){
-      try{
-        if(!accountHost)throw new Error('No account host');
-        const {ticket}=await request(endpoint,{action:'poll-ticket'});
-        await native.scheduleItemAlerts(accountHost+'/account/tracked-items',ticket);
-      }catch{pushError=true;}
-    }
+    const delivery=enabled?await prepareAlerts(request,list?.pushKey??'',accountHost):'ready';
+    if(delivery==='denied')return report(accountMessage('alertsUnavailable','Notifications are unavailable or disabled on this device.'));
     await change(payload);
-    if(pushError)report(accountMessage('backgroundAlerts','Background alerts unavailable. Keep the dashboard open.'));
+    if(delivery==='foreground')report(accountMessage('backgroundAlerts','Background alerts unavailable. Keep the dashboard open.'));
   }
   function start(item?:Item){
     setConfirmHere(false);
@@ -255,18 +223,6 @@ export default function TrackedItems({settings,compact,openItems,offline,account
   const patch=(changes:Partial<Data>)=>edit&&setEdit({...edit,data:{...edit.data,...changes}});
   const picker=(value:string,set:(v:string)=>void)=><View style={row}>{icons.map(icon=><Pressable accessibilityRole="button" accessibilityLabel={icon} accessibilityState={{selected:value===icon}} key={icon} onPress={()=>set(icon)} style={{width:44,height:44,alignItems:"center",justifyContent:"center",borderRadius:12,borderWidth:1,borderColor:value===icon?c.accent:c.line,backgroundColor:value===icon?tint(c.accent):'transparent'}}>
     <Ionicons name={icon} size={22} color={value===icon?c.accent:c.muted}/></Pressable>)}</View>;
-  if(settings)return <View style={{gap:8}}>
-    {error&&<Text accessibilityRole="alert" style={{color:danger}}>{error}</Text>}
-    {list&&section(accountMessage('accountAlerts','Account notifications'),<View>
-      {([['friends','people-outline',accountMessage('friendRequestsLabel','Friend requests')],['apps','apps-outline',accountMessage('appChanges','Connected app changes')]] as const).map(([kind,icon,label])=>{
-        const enabled=list.events.some(e=>e.kind===kind);
-        return <View key={kind} style={{...row,minHeight:52,borderTopWidth:1,borderColor:c.line}}>
-          <Ionicons name={icon} color={c.accent} size={20}/><Text style={{flex:1,color:c.ink}}>{label}</Text>
-          <Switch accessibilityLabel={label} disabled={busy||offline} value={enabled} onValueChange={value=>void configureAlerts(value,{action:'account-alert',kind,enabled:value})}/>
-        </View>;
-      })}
-    </View>)}
-  </View>;
   if(compact)return <Pressable accessibilityRole="button" onPress={openItems}
     style={{flexDirection:'row',gap:12,alignItems:'center',padding:16,borderWidth:1,borderColor:c.line,borderRadius:18}}>
     {tile('location')}

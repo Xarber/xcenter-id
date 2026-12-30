@@ -3,6 +3,8 @@ import test from 'node:test';
 import {createServer,request} from 'node:http';
 import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
+import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 
 import {finderHandler} from './finder.mjs';
 
@@ -117,7 +119,11 @@ async function fixture(t,library){
     }
   });
 
-  const server=createServer(handler);
+  const replies=[];
+  const server=createServer((req,res)=>{
+    res.once('finish',()=>replies.push([req.method,req.url,res.statusCode]));
+    return handler(req,res);
+  });
 
   server.listen(0,'127.0.0.1');
 
@@ -198,11 +204,51 @@ async function fixture(t,library){
     observed,
     files,
     commits,
+    replies,
     setAuthorized(value){
       authorized=value;
     }
   };
 }
+
+test('a completed Finder PUT frees its slot before the next metadata write',async t=>{
+  const f=await fixture(t);
+  const gate=deferred(),allClosing=deferred();
+  const original=fs.open;
+  let closing=0;
+  // Hold all four unlinked spools open as on a busy filesystem.
+  const mock=t.mock.method(fs,'open',async(...args)=>{
+    const handle=await original(...args);
+    if(args[1]==='wx+'&&String(args[0]).includes('xid-finder-upload-')){
+      const close=handle.close.bind(handle);
+      handle.close=async()=>{
+        if(++closing===4)allClosing.resolve();
+        await gate.promise;
+        await close();
+      };
+    }
+    return handle;
+  });
+  syncBuiltinESMExports();
+  const uploads=Promise.all(Array.from({length:4},(_,i)=>f.call('/part'+i,'PUT',{},'payload')));
+  let early;
+  try{
+    await within(allClosing.promise);
+    // Admission must stay bounded, and unrelated reads must still work.
+    assert.equal((await f.call('/existing.txt','HEAD')).status,200);
+    early=f.replies.filter(([method])=>method==='PUT');
+    assert.equal((await f.call('/busy','PUT',{},'extra')).status,503);
+  }finally{
+    gate.resolve();
+    mock.mock.restore();
+    syncBuiltinESMExports();
+    await uploads;
+  }
+  assert.deepEqual(early,[],'Finder could issue its next PUT before cleanup');
+  assert.deepEqual((await uploads).map(r=>r.status),[201,201,201,201]);
+  assert.equal((await f.call('/._part0','PUT',{},'metadata')).status,201);
+  assert.equal(f.commits.length,4);
+});
 
 for(const framing of ['length','chunked']){
   test(

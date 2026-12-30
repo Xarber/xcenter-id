@@ -1,3 +1,4 @@
+import {NativePreviewGroup, NativePreviewButton, NearScreen} from './NativePreviewGroup';
 import ArchiveContents from './ArchiveContents';
 import PackageCard from './PackageCard';
 import VectorSurface from './VectorSurface';
@@ -17,6 +18,7 @@ import {accountHost} from './native-account';
 import NativePdfPreview from './NativePdfPreview';
 import type {PersistentMusicController} from './native-music';
 import {onOfflineEditsSynced} from './offline-edit-events';
+import {displayedRevision,type QueuedRevision,type ReaderRevision} from './preview-continuity';
 import {durationLabel,highlightCodeLine,hasLibraryTextEditor,libraryLabel,libraryLabelInline,type CodeTokenType,type LibraryKind,type ZipEntry,type ApplicationPackageInfo,type VectorPreview} from './media-library';
 import {formatBytes} from './storage-summary';
 import {accountMessage,localizedProblem} from './account-locale';
@@ -66,7 +68,8 @@ function PreviewDownloadButton({source,item,color}:{
   </Pressable>;
 }
 
-export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
+export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
+  onShowing?:(item:NativeLibraryEntry|undefined,revision?:QueuedRevision)=>void;
   // Plays and opens verified downloads while the device is offline.
   offlineMedia?:(id:string)=>Promise<string>;
   // Offline text saves are kept on the device and sync later.
@@ -134,6 +137,10 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     }
     :items.find(i=>i.id===selected)??items[0];
 
+  const [localRevision,setLocalRevision]=useState<QueuedRevision>();
+  const [confirmed,setConfirmed]=useState<ReaderRevision>();
+  const displayed=active&&displayedRevision(active,confirmed);
+  useEffect(()=>{if(mode==='preview')onShowing?.(displayed,localRevision);},[mode,onShowing,displayed,localRevision]);
   const musicRef=useRef(music);
   musicRef.current=music;
 
@@ -450,7 +457,10 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     const {id,request:read,prefix:path}=syncedText.current;
     if(!id||!files.includes(id))return;
     void read(path+'/'+id+'?text=1').then((res:{content?:string;sha256?:string})=>{
-      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256)setTextDigest(res.sha256);
+      if(syncedText.current.id===id&&(res.content??'')===syncedText.current.text&&res.sha256){
+        setTextDigest(res.sha256);
+        setConfirmed({id,sha256:res.sha256,size:new TextEncoder().encode(res.content??'').byteLength});
+      }
     }).catch(()=>{});
   }),[]);
 
@@ -527,6 +537,8 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     void request(apiPathPrefix+'/'+active.id+'?text=1').then(res=>{
       if(canceled)return;
       const content=res.content??'';
+      setLocalRevision(offlineMedia?res.localRevision:undefined);
+      setConfirmed(!offlineMedia&&res.sha256?{id:active.id,sha256:res.sha256,size:new TextEncoder().encode(content).byteLength}:undefined);
       setTextDigest(res.sha256??'');
       const saved=draftFolder?draftMemory?.restoreDraft(draftFolder,active.id,content):undefined;
       setText(content);setDraft(saved&&'text' in saved?saved.text:content);
@@ -610,6 +622,8 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
 
       Keyboard.dismiss();
       setText(content);
+      setLocalRevision(result.queued?result.localRevision:undefined);
+      if(!result.queued&&result.sha256)setConfirmed({id,sha256:result.sha256,size:new TextEncoder().encode(content).byteLength});
       setTextDigest(result.sha256??'');
       setPreviewVersion(value=>value+1);
       setDraft(content);
@@ -808,13 +822,17 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
       </View>
     </View>}
 
-    {!items.length?<Text style={{color:colors.muted}}>{accountMessage('lvNoFiles','No files in this {library}.').replace('{library}',libraryLabelInline(kind))}</Text>:mode==='list'&&onOpenPreview?<View style={{borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,overflow:'hidden'}}>
+    {!items.length?<Text style={{color:colors.muted}}>{accountMessage('lvNoFiles','No files in this {library}.').replace('{library}',libraryLabelInline(kind))}</Text>:mode==='list'&&onOpenPreview?<NativePreviewGroup style={{borderRadius:12,borderWidth:1,borderColor:colors.line,backgroundColor:colors.panel,overflow:'hidden'}}>
       {libraryFavorites&&favoritesOnly&&!visibleItems.length&&
         <Text style={{color:colors.muted,padding:14}}>
           {accountMessage('lvNoFavorites','No favorites in this library.')}
         </Text>}
 
-      {visibleItems.map((item,idx)=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
+      {visibleItems.map((item,idx)=>{
+        const missing=!!offlineMedia&&!downloads?.available(item);
+        const disabled=missing||!!selection&&selectionWorking;
+        return <NativePreviewButton key={item.id} {...menuProps(item)} accessibilityRole="button"
+        accessibilityState={{disabled,selected:selection?.has(item.id)}} disabled={disabled}
         onPress={()=>{
           if(selection){
             onToggleSelect?.(item.id);
@@ -830,9 +848,9 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
             filteredAudio?visibleItems:undefined
           );
         }}
-        style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
+        style={{opacity:missing?0.55:1,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
-          :<LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':kind==='apps'?'apps-outline':kind==='models'?'cube-outline':kind==='vector'?'color-palette-outline':kind==='spreadsheets'?'grid-outline':kind==='presentations'?'easel-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail>}
+          :<View style={{width:38,height:38,alignItems:'center',justifyContent:'center'}}><NearScreen><LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':kind==='apps'?'apps-outline':kind==='models'?'cube-outline':kind==='vector'?'color-palette-outline':kind==='spreadsheets'?'grid-outline':kind==='presentations'?'easel-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail></NearScreen></View>}
         <View style={{flex:1,minWidth:0}}>
           <Text numberOfLines={1} style={{color:colors.ink,fontWeight:'600'}}>{item.name}</Text>{downloads&&<DownloadMark saved={downloads.available(item)} color={colors.accent} progress={downloads.progress?.id===item.id?downloads.progress:undefined}/>}
           <Text style={{color:colors.muted,fontSize:12}}>{formatBytes(item.size)}</Text>
@@ -845,8 +863,8 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
             color={colors.accent}
           />}
         {!selection&&<Ionicons name="chevron-forward" size={18} color={colors.muted}/>}
-      </Pressable>)}
-    </View>:<>
+      </NativePreviewButton>;})}
+    </NativePreviewGroup>:<>
       {mode==='list'&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
         {items.map(item=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking} onPress={()=>selection?onToggleSelect?.(item.id):setSelected(item.id)} style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:selection?(selection.has(item.id)?colors.accent:colors.line):active?.id===item.id?colors.accent:colors.line,backgroundColor:selection?(selection.has(item.id)?colors.soft:colors.panel):active?.id===item.id?colors.soft:colors.panel}}>
           {selection&&<View style={{width:18,height:18,borderRadius:5,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={12} color="#fff"/>}</View>}
@@ -901,7 +919,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
             {!offlineMedia&&(canEdit||active.writable)&&onMove&&<Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvMove','Move')} onPress={()=>onMove(active)} style={{padding:8}}><Ionicons name="folder-open-outline" size={18} color={colors.accent}/></Pressable>}
             {kind==='code'&&<Pressable accessibilityRole="button" accessibilityLabel={copied?accountMessage('lvCopiedCode','Copied code'):accountMessage('lvCopyCode','Copy code')} onPress={()=>{void Clipboard.setStringAsync(text);setCopied(true);if(copyTimer.current)clearTimeout(copyTimer.current);copyTimer.current=setTimeout(()=>setCopied(false),2000);}} style={{padding:8}}><Ionicons name={copied?'checkmark':'copy-outline'} size={18} color={colors.accent}/></Pressable>}
             <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvDownload','Download')} onPress={()=>onDownload(active)} style={{padding:8}}><Ionicons name="share-outline" size={18} color={colors.accent}/></Pressable>
-            {(downloads?.preview??previewDownloads)&&<PreviewDownloadButton source={(downloads?.preview??previewDownloads)!} item={active} color={colors.accent}/>}
+            {(downloads?.preview??previewDownloads)&&<PreviewDownloadButton source={(downloads?.preview??previewDownloads)!} item={displayed??active} color={colors.accent}/>}
             {!offlineMedia&&onReplace&&active.writable&&<Pressable accessibilityRole="button" accessibilityLabel={accountMessage('lvReplaceFile','Replace file')} onPress={()=>onReplace(active)} style={{padding:8}}><Ionicons name="cloud-upload-outline" size={18} color={colors.accent}/></Pressable>}
             {onDelete&&<Pressable accessibilityRole="button" accessibilityLabel={accountMessage('naDelete','Delete')} onPress={()=>onDelete(active)} style={{padding:8}}><Ionicons name="trash-outline" size={18} color="#dc2626"/></Pressable>}
           </>}

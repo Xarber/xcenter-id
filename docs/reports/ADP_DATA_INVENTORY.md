@@ -1,5 +1,8 @@
 # ADP data inventory · 19 December 2026
 
+[Required server-managed encryption](../operations/ENCRYPTED_STORAGE.md) covers persistent database pages, indexes and new backups in the current source, independently of optional client protection. Historical plaintext findings below remain relevant to old copies and to what a running server can see. Check the [release record](../ACTIVE_TASKS.md) for deployment evidence.
+
+
 This inventory is step 1 of the Advanced Data Protection design in `docs/ADVANCED_DATA_PROTECTION.md`. It was derived from source in `services/api` on `testing` at commit `d43171f`. It is read-only analysis: no server was run, no database was opened and no data was changed. Every claim was checked against the code rather than the docs. Line references are `file.mjs:line` in `services/api`.
 
 "Encrypted" below always means AES-256-GCM with a random 12-byte nonce, stored as `nonce ‖ tag ‖ ciphertext`. The AAD binds the row to the listed values. An attacker who swaps ciphertext between rows cannot get it accepted. The server holds every key except the protected vault's, so all "encrypted" data is readable by a running server and by anyone who has both a database copy and the config files.
@@ -228,10 +231,10 @@ The production identity and mail configurations were verified as separate from t
 
 The native browser target is either absent for a device review or an exact account or app approval path. New review tickets store the code or path inside an account-metadata envelope. New browser sessions bind the optional target to the session digest, the browser cookie digest and a separate purpose. The reader accepts valid unexpired legacy values. The one-minute ticket and five-minute review session still require a live account session. On a rollback to code predating these envelopes, restart an in-flight handoff. No long-lived login or device key is changed. Tests cover code and path storage, cross-ticket substitution, one-time use, legacy entries, revocation and callback binding.
 
-## Not yet reviewed
+## Limits of the initial review
 
 - Third-party model-specific claim contents beyond the reviewed authorization adapter and device flow.
-- Server logs and the process `tmp` mount: plaintext could leak there outside SQLite.
+- The first review excluded access logs and temporary files. See [Transient content](#26-december--transient-content) for the later proxy and API checks.
 - The `*.test.mjs` files and the `fixtures/` directory were skipped as instructed.
 
 ## 26 December · Authorization lookups
@@ -253,3 +256,21 @@ New `hosted_dav_preferences` documents seal display names, descriptions, colors,
 ## 26 December · Account email directory
 
 The seven address-bearing tables above describe the legacy layout. Fresh stores with mail storage configured, or offline copies staged with `--seal-email-addresses`, use one indexed token per normalized address plus one authenticated display value per owner and address. The mail storage root derives separate keys for these roles. See [field coverage and rollout](../ADVANCED_DATA_PROTECTION.md#verification-and-email-sign-in-addresses). The on-host 03:22 UTC backup passed two isolated conversion passes, integrity and foreign-key checks, including validation of all 28 write and cleanup guards. The second pass reported no changes and the source digest was unchanged. No live conversion was performed. Synthetic tests covered sender authentication, cross-account transfers, both sign-in methods, failed sends, plaintext rejection, moved labels and incorrect keys.
+
+## 28 December · App-selected identifiers and snapshot filters
+
+Addressed gap 8 for new app record stores and isolated copies. [Record protection and operating limits](../ADVANCED_DATA_PROTECTION.md#app-record-names-and-backup-selections) describes covered and visible metadata. Provenance for verification is AUTHN-178 / 348, Node 24.22.3 on Apple Silicon and a restricted appliance container. Four name protection tests and eleven existing app data and pagination tests passed. They covered owner and application substitution, incorrect keys, label and payload tampering, pagination over unavailable owners, public and recipient addresses, selection binding, legacy operation, incremental deduplication and reopening an independently staged file.
+
+Rehearsed the copy on the 27 December 10:51 UTC appliance backup from `da95531`. The process had no network, a read-only root, two read-only SQLite inputs, a separately mounted protected configuration and private temporary memory. All 78 live records matched after reopen. Both original file checksums matched the receipt before and after the rehearsal. That snapshot had no backup versions or recipient rows. Those paths were exercised on synthetic data only. The temporary filesystem disappeared with the process. The live database was never switched. Device-held key custody and independent review remain open.
+
+## 29 December · Username request details
+
+Finding 7 is narrower on new and separately staged stores. The proposed and previous names in a pending request are [encrypted together](../ADVANCED_DATA_PROTECTION.md#pending-username-changes). Login and retired-handle indexes remain readable. Expiry and confirmation fields participate in authentication. Synthetic staged copies and tamper tests are recorded in the [queue report](queue-2026-12-29.md). The live database has not been converted.
+
+## 29 December · Old music matches
+
+Finding 4 now has a [copy-only upgrade](../ADVANCED_DATA_PROTECTION.md#older-audio-lookups-on-a-separate-copy) for historical imported lyrics. The existing per-file keyed lookup preserves recognition inside the same account. Authorized file metadata, audio bytes and lyric content stay unchanged. No production rows were inspected or changed for this task.
+
+## 29 December · Historical DAV validators
+
+The [optional offline upgrade](../ADVANCED_DATA_PROTECTION.md#preserve-older-calendar-and-contact-revisions) covers the other part of finding 4. A legacy content-derived ETag is sealed in the unpublished copy and reappears unchanged on the wire. Random ETags are kept. Checks included a second staging run, swapped entries, conditional edits and the sync journal. No live conversion ran.

@@ -1,3 +1,4 @@
+import SignInGroups from './SignInGroups';
 import ContainerPreferences from './ContainerPreferences';
 import NativeActionButton from './NativeActionButton';
 import type {NativeDetail} from './native-navigation';
@@ -218,7 +219,8 @@ export default function DeveloperPortal({token,colors,detail,openDetail,active}:
   return <Animated.View entering={entering} style={styles.content}>
     {!detail&&<><Text accessibilityRole="header" style={[styles.title, { color: ink }]}>{accountMessage('dpDeveloperApps','Developer apps')}</Text>
     <Text style={{ color: ink }}>{accountMessage('dpPhoneIntro','Register an exact HTTPS callback, then verify your domain to activate sign-in.')}</Text>
-    {action(accountMessage('dpManageDeveloperProfile','Manage developer profile'),()=>openDetail({kind:'developer-profile'}),saving)}<ContainerPreferences developer token={token} colors={{ink,muted:colors?.muted??ink}}/></>}
+    {action(accountMessage('dpManageDeveloperProfile','Manage developer profile'),()=>openDetail({kind:'developer-profile'}),saving)}<SignInGroups developer token={token} apps={apps??[]} colors={colors??{ink,muted:ink,accent,line:border,soft:dark?'#22344c':'#eff3fc'}}/>
+    <ContainerPreferences developer token={token} colors={{ink,muted:colors?.muted??ink}}/></>}
     {apps && <>
       {!detail&&action(accountMessage('dpRegisterNew','Register a new app'),()=>openDetail({kind:'developer-register'}))}
       {!editing&&creating&&<>

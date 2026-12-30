@@ -357,7 +357,15 @@ export function finderHandler({password, list, download, write, protectedFolders
   }
   const expected = Buffer.from('Basic ' + Buffer.from('xcenter:' + password).toString('base64'));
   return async (request, response) => {
-    const send = (status, headers = {}, body) => response.writeHead(status, {'Cache-Control': 'no-store', ...headers}).end(body);
+    let receivingPath,putReply;
+    const reply = (status, headers = {}, body) => response.writeHead(status, {'Cache-Control': 'no-store', ...headers}).end(body);
+    // Finder immediately follows a PUT with another file or its AppleDouble
+    // metadata. Acknowledge it only once the receiver and disk space are free.
+    // The slow close stays outside the serialized mutation queue.
+    const send = (status, headers, body) => {
+      if(receivingPath===undefined)return reply(status,headers,body);
+      putReply=()=>reply(status,headers,body);
+    };
 
     const mutationStarted=performance.now();
     const traceId=tracePrefix+'-'+(++traceSequence);
@@ -479,7 +487,6 @@ export function finderHandler({password, list, download, write, protectedFolders
     let bufferedPut;
     let metadataPut;
     let reservedPutBytes=0;
-    let receivingPath;
     let bodyReceived=false;
 
     try {
@@ -1250,6 +1257,7 @@ export function finderHandler({password, list, download, write, protectedFolders
         receivingPaths.delete(receivingPath);
 
       reservedSpoolBytes-=reservedPutBytes;
+      if(putReply&&!response.destroyed)putReply();
     }
   };
 }

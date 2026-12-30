@@ -1,14 +1,21 @@
+import {initialSessionView,nextSessionView} from './session-view';
 import {sessionProbe} from './session-probe';
+import {editReplay} from './preview-continuity';
 import {recoverSessionOutbox} from './session-outbox';
-import {validOfflineSession} from './reset-file-scope';
+import {resetUnavailable,validOfflineSession} from './reset-file-scope';
+import {portraitSource,savedAccount} from './saved-account';
+import SavedAccountPortrait from './SavedAccountPortrait';
 import {flush} from './pending-uploads';
 import {syncMailboxDrafts} from './pending-mail';
 import {flushReminders} from './pending-reminders';
 import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
-import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
+import {markStaleCopies,refreshStaleCopies,watchChangedCopies} from './offline-copy-refresh';
 import TrackedItems from './TrackedItems';
+import AccountNotifications from './AccountNotifications';
+import {notificationPath} from './account-alerts';
+import {DirectoryViewport,useCompactEditor} from './DirectoryViewport';
 import DirectoryPage from './DirectoryPage';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import OfflineMusicHome from './OfflineMusicHome';
@@ -20,6 +27,7 @@ import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links
 import ContainerPreferences from './ContainerPreferences';
 import {clearInterruptedPhotoImports} from './native-files';
 import {useDialog} from './dialog-model';
+import {UpdateProvider} from './NativeUpdateControl';
 import NativeUpdateDiagnostics from './NativeUpdateDiagnostics';
 import {
   invalidateShareUploadSession,
@@ -29,24 +37,26 @@ import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import { dashboardThemes } from './native-surfaces';
 import ReleaseNotes from './ReleaseNotes';
 import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
+import SignInGroups from './SignInGroups';
 import SignInSky from './SignInSky';
+import {MobileLogin,SignInFrame} from './MobileWelcome';
 import {StatusBar} from 'react-native';
 import Animated, {Easing, FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {introduction} from './introduction';
-import {languages,parsePreferences,preferencesKey} from './preferences';
+import {parsePreferences,preferencesKey} from './preferences';
+import {DisplayPreferences,SettingsList} from './NativeSettings';
 import {setAccountLanguage,formatAccountMessage,localizedProblem} from './account-locale';
 import NativeSupport from './NativeSupport';
 import { accountMessage } from './account-locale';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Ionicons } from '@expo/vector-icons';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps } from 'react';
-import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useReducer, type ComponentProps } from 'react';
+import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import DrawerLayout, { DrawerPosition, DrawerType, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { AccountEntry } from '@authnjs/expo';
 import { sample } from './sample';
 import NativeFileStack from './NativeFileStack';
 import MusicIndicator from './MusicIndicator';
@@ -65,7 +75,7 @@ import {
   dismissActiveTabRoute,
   type NativeDetail,type NativeRoute,type PrimaryTab
 } from './native-navigation';
-import { AccountRequestError, setNativeOfflineSession, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
+import { AccountRequestError, setNativeOfflineSession, previewNativeDashboardRead, accountHost, cleanupNativePasskeys, nativePasskeySession, nativeRequest, nativeReauthenticate, readStoredAccounts, saveStoredAccounts, type StoredAccount } from './native-account';
 import type {Account} from './web-account';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -115,7 +125,7 @@ function NativeAccount() {
   const [fileDepth,setFileDepth]=useState(1);
   const [filePreviewVisible,setFilePreviewVisible]=useState(false);
   const [sharedUploadRevision,setSharedUploadRevision]=useState(0);
-  const {width:windowWidth}=useWindowDimensions();
+  const {width:windowWidth,height:windowHeight,fontScale}=useWindowDimensions();
   const closeSidebar=()=>drawer.current?.closeDrawer();
   useEffect(()=>{
     if(!sidebarOpen)return;
@@ -126,7 +136,8 @@ function NativeAccount() {
     return ()=>subscription.remove();
   },[sidebarOpen]);
   const [switching,setSwitching]=useState(false);
-  const [picker,setPicker]=useState<'theme'|'language'|null>(null);
+  const [switchError,setSwitchError]=useState('');
+  useEffect(()=>{if(!switching)setSwitchError('');},[switching]);
   const [deleteName,setDeleteName]=useState<string|null>(null);
   const [stored,setStored]=useState<StoredAccount[]>([]);
   const storedRef=useRef<StoredAccount[]>([]);
@@ -141,7 +152,7 @@ function NativeAccount() {
   type DashboardPage=(typeof pages)[number][0];
   type DashboardRoute=NativeRoute<DashboardPage>;
 
-  const [token,setToken]=useState<string|null>(null);
+  const [{token,generation},setToken]=useReducer(nextSessionView,initialSessionView);
   const [account,setAccount]=useState<Account|null>(null);
   const [refreshing,setRefreshing]=useState(false);
   const [offline,setOffline]=useState<{token:string;owner?:string;expires?:number;tracks:DeviceOfflineTrack[]}>();
@@ -318,6 +329,7 @@ function NativeAccount() {
   const [emailLock,setEmailLock]=useState(false);
   const [loading,setLoading]=useState(true);
   const [pending,setPending]=useState(false);
+  const [addingLogin,setAddingLogin]=useState(false);
   const [pendingAction,setPendingAction]=useState<'passkey'|'signup'>('passkey');
   const [intro,setIntro]=useState(false);
   const [releaseNotes,setReleaseNotes]=useState<string|null>(null);
@@ -571,7 +583,8 @@ function NativeAccount() {
       if(savedOwner)await clearNativeDownloads(savedOwner,value).catch(()=>{});
       invalidateShareUploadSession();
 
-      if(select)await remember(value,storedRef.current);
+      const inactive=storedRef.current.map(item=>item.token===value?{...item,sessionExpiresAt:0}:item);
+      if(select||activeRef.current===value)await remember(value,inactive);
       closeSidebar();setSidebarOpen(false);setSwitching(false);
       setToken(value);setAccount(null);setLocked(true);setEmailLock(!!result.emailLocked);return;
     }
@@ -636,6 +649,7 @@ function NativeAccount() {
         (storedRef.current.find(item=>item.token===token)?.sessionExpiresAt??0)>Date.now(),
       async(signal,live)=>(await import('./native-offline-music')).refreshNativeLeases(owner,token,signal,live));
   },[account?.id,token,offline,locked]);
+  const resumedEdits=useMemo(editReplay,[token,account?.id,offline,locked]);
   useEffect(()=>{
     const owner=account?.id;
     if(!owner||offline||locked||!token)return;
@@ -650,53 +664,61 @@ function NativeAccount() {
       if(account?.canSendMail)void syncMailboxDrafts(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       void flushReminders(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
       for(const kind of ['calendar','contacts'] as const)void journalFor(kind).flush(owner,nativeUploadStore(owner,token),sendDirectory).catch(()=>{});
-      const result=await flush(owner,nativeUploadStore(owner,token),(...args)=>{
+      void flush(owner,nativeUploadStore(owner,token),(...args)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(args[0],token,args[1],args[2]);
-      });
-      if(live&&result.completed)setSharedUploadRevision(value=>value+1);
-      if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      }).then(result=>{
+        if(live&&result.completed)setSharedUploadRevision(value=>value+1);
+        if(live&&result.failed)setError(accountMessage('outboxFailed','Some uploads are pending. Check storage and destination access.'));
+      }).catch(()=>{});
       const edits=await flushEdits(owner,nativeUploadStore(owner,token),(...args)=>{
         if(!live||activeRef.current!==token)throw new Error('Account changed.');
         return nativeRequest(args[0],token,args[1],args[2]);
       });
-      if(live&&edits.completed)setSharedUploadRevision(value=>value+1);
+      if(!live||activeRef.current!==token)return;
+      resumedEdits.settle(edits.applied);
+      if(edits.completed)setSharedUploadRevision(value=>value+1);
       markStaleCopies(owner,edits.applied);
       if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setError(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      await refreshDownloads();
+    }
+    const abort=new AbortController();
+    const refreshDownloads=async()=>{
+      if(!live)return;
       const device=await import('./native-offline-music');
       await refreshStaleCopies(owner,()=>device.nativeOfflineTracks(owner,token),
-        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music'),
+        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music',abort),
         ()=>live&&activeRef.current===token,()=>device.nativeDownloadRunning(owner));
-    }
-    const run=()=>void replay().catch(()=>{});
+    };
+    const unsubscribe=watchChangedCopies(owner,refreshDownloads);
+    const run=()=>void replay().catch(()=>{if(live)resumedEdits.settle([]);});
     run();const timer=setInterval(run,60000);
-    return ()=>{live=false;clearInterval(timer);};
-  },[token,account?.id,offline,locked]);
-  async function openOffline(value:string){
+    return ()=>{live=false;unsubscribe();abort.abort();clearInterval(timer);};
+  },[token,account?.id,offline,locked,resumedEdits]);
+  async function openOffline(value:string,preloaded?:Awaited<ReturnType<typeof savedAccount>>){
     if(activeRef.current!==value)return;
     const generation=++cacheGeneration.current;
-    const owner=await activeOfflineOwner(value);
-    const tracks=owner?await nativeOfflineTracks(owner,value).catch(()=>[]):[];
     const entry=storedRef.current.find(item=>item.token===value);
-    const expires=entry?.sessionExpiresAt;
-    const valid=!!expires&&expires>Date.now();
-    const cached=valid&&entry?await readNativeDashboardRead(entry.id,value,'me').catch(()=>null):null;
+    const cached=entry?preloaded??await savedAccount(entry,readNativeDashboardRead):null;
+    const expires=cached?.expires??entry?.sessionExpiresAt;
+    const valid=entry&&validOfflineSession(value,activeRef.current,expires);
+    const tracks=valid?await nativeOfflineTracks(entry.id,value).catch(()=>[]):[];
     if(activeRef.current!==value||generation!==cacheGeneration.current)return;
     if(!validOfflineSession(value,activeRef.current,expires)){
       setNativeOfflineSession(undefined,true);
       setAccount(null);setToken(null);setOffline({token:value,tracks:[]});
       return;
     }
-    setNativeOfflineSession(valid&&entry?{token:value,owner:entry.id,expires}:undefined,true);
-    if(valid&&entry&&cached?.account?.id===entry.id){
+    setNativeOfflineSession(entry&&expires?{token:value,owner:entry.id,expires}:undefined,true);
+    if(entry&&cached?.account.id===entry.id){
       setToken(value);
       setAccount(cached.account);
     }
 
     setOffline({
-      token:value,owner:valid?entry?.id:undefined,expires,
+      token:value,owner:entry?.id,expires,
       tracks:tracks.filter(track=>track.owner===entry?.id&&track.leaseExpiresAt>Date.now())
     });
   }
@@ -705,23 +727,22 @@ function NativeAccount() {
       setStoredAccounts(saved.entries);activeRef.current=saved.active;
       if(!saved.active){invalidateShareUploadSession();return;}
       const entry=saved.entries.find(item=>item.token===saved.active);
-      if(entry?.sessionExpiresAt&&entry.sessionExpiresAt>Date.now()){
-        const cached=await readNativeDashboardRead(entry.id,saved.active,'me').catch(()=>null);
-        if(cached?.account?.id===entry.id&&activeRef.current===saved.active){
-          await openOffline(saved.active);
-          setRefreshing(true);
-          setLoading(false);
-        }
+      const cached=entry?await savedAccount(entry,readNativeDashboardRead):null;
+      if(cached&&activeRef.current===saved.active){
+        await openOffline(saved.active,cached);
+        setRefreshing(true);
+        setLoading(false);
       }
       const network=await getNetworkStateAsync().catch(()=>null);
+      if(activeRef.current!==saved.active)return;
       if(network?.isConnected===false||network?.isInternetReachable===false){
-        await openOffline(saved.active);
+        if(!cached)await openOffline(saved.active);
         return;
       }
       try{await load(saved.active);}
       catch(error){
         if(error instanceof AccountRequestError&&![502,503,504].includes(error.status))throw error;
-        if(activeRef.current===saved.active)await openOffline(saved.active);
+        if(!cached&&activeRef.current===saved.active)await openOffline(saved.active);
       }
     }).catch(()=>setError(accountMessage('naRestoreFailed','Could not restore your session. Sign in to try again.')))
       .finally(()=>{setRefreshing(false);setLoading(false);});
@@ -742,10 +763,15 @@ function NativeAccount() {
   useEffect(()=>{
     if(!token)return;
     const listener=AppState.addEventListener('change',state=>{
-      if(state==='active'&&!pending)void load(token).catch(()=>{});
+      if(state!=='active'||pending)return;
+      const generation=cacheGeneration.current;
+      void load(token).catch(error=>{
+        if(!offline&&generation===cacheGeneration.current&&resetUnavailable(error))
+          return openOffline(token);
+      }).catch(()=>{});
     });
     return ()=>listener.remove();
-  },[token,pending]);
+  },[token,pending,offline?.token]);
   // An API outage can end without a connectivity event (Wi-Fi stayed up).
   useEffect(()=>{
     if(!offline||pending||loading||locked)return;
@@ -772,25 +798,66 @@ function NativeAccount() {
     },60000);
     return ()=>{live=false;controller?.abort();clearInterval(timer);setRefreshing(false);};
   },[offline?.token,pending,loading,locked]);
+  function finishAccountSelection(){
+    closeSidebar();setSwitching(false);resetNavigation();developerPanel.hide();setSampleMode(false);
+  }
   async function useSession(value:string){
     await load(value,true);
-    closeSidebar();setSwitching(false);resetNavigation();developerPanel.hide();setSampleMode(false);
+    setAddingLogin(false);
+    finishAccountSelection();
+  }
+  async function switchSavedAccount(entry:StoredAccount){
+    const active=activeRef.current;
+    const entries=storedRef.current;
+    const unavailable=accountMessage('naSwitchOffline','Reconnect to open this account.');
+    const saved=await savedAccount(entry,readNativeDashboardRead);
+    if(!saved)throw Error(unavailable);
+    const tracks=await nativeOfflineTracks(entry.id,entry.token).catch(()=>[]);
+    if(active!==activeRef.current||entries!==storedRef.current||!entries.includes(entry)||saved.expires<=Date.now())
+      throw Error(unavailable);
+    // Keep the older of the two deadlines even if the device restarts before
+    // the next online session check. Never transfer an outbox between owners.
+    const next=entries.map(item=>item===entry?{...item,sessionExpiresAt:saved.expires}:item);
+    await remember(entry.token,next);
+    if(!validOfflineSession(entry.token,activeRef.current,saved.expires)){
+      setNativeOfflineSession(undefined,true);
+      setAccount(null);setToken(null);setOffline({token:entry.token,tracks:[]});
+      return;
+    }
+    const session={token:entry.token,owner:entry.id,expires:saved.expires};
+    setNativeOfflineSession(session,true);
+    setOffline({...session,tracks:tracks.filter(track=>track.owner===entry.id&&track.leaseExpiresAt>Date.now())});
+    setToken(entry.token);setAccount(saved.account);setLocked(false);setEmailLock(false);
+    finishAccountSelection();
   }
   async function selectAccount(value:string){
     if(pending)return;
     const saved=storedRef.current.find(item=>item.token===value);
-    if(saved?.username&&saved.sessionExpiresAt!==undefined&&saved.sessionExpiresAt<=Date.now())
-      return signIn(false,true,false,saved.username);
-    setPending(true);setError('');
-    try{await useSession(value);}
-    catch(error){setError(error instanceof Error?localizedProblem(error.message):accountMessage('naSwitchFailed','Could not switch accounts.'));}
+    if(!offline&&saved?.username&&saved.sessionExpiresAt!==undefined&&saved.sessionExpiresAt<=Date.now())
+      return signIn(false,true,saved.username);
+    const report=switching?setSwitchError:setError;
+    setPending(true);report('');
+    try{
+      if(offline&&saved)await switchSavedAccount(saved);
+      else try{await useSession(value);}
+      catch(error){
+        if(!saved||!resetUnavailable(error))throw error;
+        await switchSavedAccount(saved);
+      }
+    }
+    catch(error){
+      if(error instanceof AccountRequestError&&(error.status===401||error.status===403)){
+        report(accountMessage('naExpiredSignIn','This sign-in expired. Sign in again.'));
+      }else report(error instanceof Error?localizedProblem(error.message):accountMessage('naSwitchFailed','Could not switch accounts.'));
+    }
     finally{setPending(false);}
   }
-  async function signIn(signUp=false,adding=false,qr=false,username?:string){
+  async function signIn(signUp=false,adding=false,username?:string){
     if(pending||storedRef.current.length>=3&&!locked&&!username)return;
+    setPendingAction(signUp?'signup':'passkey');
     setPending(true);setError('');
     try {
-      const value=await nativePasskeySession(signUp,adding,qr,username);
+      const value=await nativePasskeySession(signUp,adding,username);
       if(value)await useSession(value);
     } catch(failure){
       setError(failure instanceof Error?localizedProblem(failure.message):accountMessage('naSignInFailed','Could not sign in.'));
@@ -822,25 +889,40 @@ function NativeAccount() {
     catch{setError(accountMessage('naEnrollFailed','Could not open secure passkey enrollment.'));}
   }
   function action(label:string,icon:Icon,press:()=>void){
-    return <Pressable accessibilityRole="button" onPress={press} disabled={pending} style={({pressed})=>[
+    return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={press} disabled={pending} style={({pressed})=>[
       styles.button,{backgroundColor:colors.soft,opacity:pressed || pending ? 0.65 : 1},
     ]}><Ionicons name={icon} size={18} color={colors.accent}/>
-      <Text style={{color:colors.accent,fontWeight:'700'}}>{label}</Text></Pressable>;
+      <Text style={{color:colors.accent,fontWeight:'700',flexShrink:1}}>{label}</Text></Pressable>;
   }
   function accountRows(entries:StoredAccount[]){
     return <View style={{gap:8}}>
-      {entries.map(entry=><Pressable key={entry.id} accessibilityRole="button" onPress={()=>void selectAccount(entry.token)}
-        style={{minHeight:48,flexDirection:'row',alignItems:'center',gap:10}}>
-        {entry.hasPicture?<Image source={{uri:accountHost+'/account/avatar',headers:{Authorization:'Bearer '+entry.token,'X-AuthNJS-Native':'account-manager'}}}
-          style={{width:36,height:36,borderRadius:18}}/>:<Ionicons name="person-circle-outline" size={36} color={colors.accent}/>}
-        <View style={{flex:1}}><Text style={{fontWeight:'700',color:colors.ink}}>{entry.name}</Text>
-          {!!entry.username&&<Text style={{color:colors.muted}}>@{entry.username}</Text>}</View>
+      {entries.map(entry=><Pressable key={entry.id} accessibilityRole="button" disabled={pending}
+        accessibilityLabel={entry.username?entry.name+', @'+entry.username:entry.name} onPress={()=>void selectAccount(entry.token)}
+        style={({pressed})=>({minHeight:48,flexDirection:'row',alignItems:'center',gap:10,opacity:pressed ? .65 : 1})}>
+        <SavedAccountPortrait entry={entry} color={colors.accent}/>
+        <View style={{flex:1,minWidth:0}}><Text numberOfLines={1} style={{fontWeight:'700',color:colors.ink}}>{entry.name}</Text>
+          {!!entry.username&&<Text numberOfLines={1} style={{color:colors.muted}}>@{entry.username}</Text>}</View>
         <Ionicons name="chevron-forward" size={18} color={colors.muted}/>
       </Pressable>)}
-      {stored.length<3&&action(accountMessage('uiAddAnotherAccount',"Add another account"),'add-outline',()=>void signIn(false,true))}
+      {stored.length<3&&!(switching&&switchError&&offline)&&(!offline?action(accountMessage('uiAddAnotherAccount',"Add another account"),'add-outline',()=>{setError('');setAddingLogin(true);}):
+        <Text style={{color:colors.muted}}>{accountMessage('naAddOffline','Reconnect to add another account.')}</Text>)}
     </View>;
   }
+  const activePortrait=account?.profile?.hasPicture&&token
+    ?portraitSource(account.profile.avatar,accountHost,token,!!offline):undefined;
   const signedOut=!loading&&!locked&&(!token||!account);
+  const compactEntry=windowHeight<600||fontScale>1.3;
+  const editingLandscape=useCompactEditor(Platform.OS==='ios'&&!signedOut&&windowHeight<520&&
+    (route.page==='calendar'||route.page==='contacts'));
+  function cancelAdd(){
+    if(!pending&&!entryBusy){setError('');setAddingLogin(false);}
+  }
+  function loginPanel(adding:boolean){
+    return <MobileLogin dark={dark} compact={compactEntry} animate={!reducedMotion&&foreground}
+      submitBusy={entryBusy} onBusy={setEntryBusy} pending={pending?pendingAction:undefined} error={error}
+      authenticate={(newAccount,username)=>void signIn(newAccount,adding,username)}
+      apply={useSession} cancel={adding?cancelAdd:undefined}/>;
+  }
   if(offline&&!account&&!locked&&!loading)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <OfflineMusicHome token={offline.token} owner={offline.owner} expires={offline.expires} tracks={offline.tracks} colors={colors}
       reconnect={()=>void load(offline.token).catch(()=>setError(accountMessage('naStillOffline','Still offline. Reconnect and try again.')))}
@@ -849,7 +931,7 @@ function NativeAccount() {
   </SafeAreaView>;
   if(intro)return <SafeAreaView style={[styles.screen,{backgroundColor:colors.background}]}>
     <ScrollView contentContainerStyle={[styles.content,styles.tour]}>
-      <Image source={require('../public/authnjs-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
+      <Image source={require('../public/assets/branding/xcenter-id-192.png')} accessibilityLabel="X-Center ID" style={styles.tourLogo}/>
       <Animated.View style={{gap:12}} key={introStep} entering={FadeIn.duration(180).easing(Easing.bezier(.23,1,.32,1)).reduceMotion(ReduceMotion.System)}>
         <Ionicons name={(['person-circle-outline','apps-outline','shield-checkmark-outline','code-slash-outline'] as const)[introStep]} size={35} color={colors.accent}/>
         <Text accessibilityLiveRegion="polite" style={{color:colors.muted}}>{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(introStep+1)).replace('{total}',String(introduction.length))}</Text>
@@ -869,62 +951,62 @@ function NativeAccount() {
   const renderBody=(
     screenRoute:DashboardRoute=route,
     owner:PrimaryTab=selectedTab,
-    screenActive=true
-  )=>{const tab=pageById[screenRoute.page];return <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled">
+    screenActive=true,
+    hasStackTitle=false
+  )=>{
+    const tab=pageById[screenRoute.page];
+    const directory=Platform.OS==='ios'&&!signedOut&&(tab[0]==='calendar'||tab[0]==='contacts');
+    const ScreenScroll=directory?DirectoryViewport:ScrollView;
+    return <ScreenScroll {...directory?{active:screenActive,reducedMotion}:{}}
+    contentInsetAdjustmentBehavior="automatic" contentContainerStyle={[styles.content,signedOut&&styles.signInContent]} keyboardShouldPersistTaps="handled"
+    automaticallyAdjustKeyboardInsets={Platform.OS==='ios'&&!signedOut}
+    keyboardDismissMode={Platform.OS==='ios'?'interactive':signedOut?'on-drag':'none'}>
         {loading?<ActivityIndicator accessibilityLabel={accountMessage('naOpening','Opening account')}/>:locked&&token?
           <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
             <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shLocked','Account locked')}</Text>
-            {emailLock&&action(accountMessage('shUnlock',"Unlock with a passkey"),'finger-print',()=>void signIn(false,false,false,storedRef.current.find(item=>item.token===token)?.username))}
+            {emailLock&&action(accountMessage('shUnlock',"Unlock with a passkey"),'finger-print',()=>void signIn(false,false,storedRef.current.find(item=>item.token===token)?.username))}
             <NativeSupport token={token} colors={colors}/>
             {action(accountMessage('shCheckAgain',"Check again"),'refresh-outline',()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.'))))}
             {action(accountMessage('shSignOut','Sign out'),'log-out-outline',()=>void signOut())}
           </View>:!token||!account?
-          <View style={styles.signInGroup}>
-          {stored.length>0?<View style={[styles.card,{backgroundColor:colors.panel}]}>
-            <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shSelectAccount','Select an account')}</Text>
-            {accountRows(stored)}
-            {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
-          </View>:<>
-          <Image source={require('../public/authnjs-192.png')} style={styles.signInLogo} accessibilityLabel="X-Center ID"/>
-          <AccountEntry transparent={false} onSignIn={()=>{setPendingAction('passkey');void signIn();}} onCreateAccount={()=>{setPendingAction('signup');void signIn(true);}} pending={pending} pendingAction={pendingAction} error={error}
-            onUsernamePasskey={username=>{setPendingAction('passkey');void signIn(false,false,false,username);}}
-            onEmailRequest={username=>nativeRequest('login/request-code',undefined,{username})}
-            onIncomingRequest={username=>nativeRequest('login/incoming',undefined,{username})}
-            onIncomingCheck={async(ticket,signal)=>{const result=await nativeRequest('login/incoming/check',undefined,{ticket},'POST',signal);if(result.pending||signal?.aborted)return false;await useSession(result.token);return true;}}
-            onUsernameSubmit={async username=>{setEntryBusy(true);try{return await nativeRequest('login/username',undefined,{username});}finally{setEntryBusy(false);}}}
-            onCodeSubmit={async(ticket,code)=>{setEntryBusy(true);try{const session=await nativeRequest('login/code',undefined,{ticket,code});await useSession(session.token);}finally{setEntryBusy(false);}}}>
-          {action(accountMessage('shOtherDevice',"Sign in on another device"),'qr-code-outline',()=>void signIn(false,false,true))}</AccountEntry>
-          </>}
-          </View>:
-          <>{!screenRoute.detail&&<>
+          <SignInFrame dark={dark} compact={compactEntry} animate={foreground&&!reducedMotion}>
+            <View style={{gap:12,paddingBottom:10}}>
+              <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage('shSelectAccount','Select an account')}</Text>
+              {accountRows(stored)}
+              {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
+            </View>
+          </SignInFrame>:
+          <>{!screenRoute.detail&&!hasStackTitle&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
           {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>:offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}</Text>}
-          {tab[0]==='settings'?<View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
-          <Modal visible={screenActive&&!!picker} transparent animationType={reducedMotion?'none':'fade'} onRequestClose={()=>setPicker(null)}>
-            <View style={{flex:1,justifyContent:'center',padding:22,backgroundColor:'#0007'}}>
-              <View style={[styles.card,{backgroundColor:colors.panel}]}>
-                <Text accessibilityRole="header" style={{color:colors.ink,fontSize:20,fontWeight:'700'}}>{picker==='theme'?accountMessage('naTheme','Theme'):accountMessage('naLanguage','Language')}</Text>
-                {(picker==='theme'?[['system',accountMessage('naSystemTheme','System theme')],['light',accountMessage('naLight','Light')],['dark',accountMessage('naDark','Dark')]]:languages).map(([id,label])=>
-                  <Pressable key={id} accessibilityRole="radio" accessibilityState={{checked:picker==='theme'?preferences.theme===id:preferences.language===id}}
-                    style={{minHeight:44,justifyContent:'center'}} onPress={()=>{
-                      if(picker==='theme')preference({...preferences,theme:id as typeof preferences.theme});
-                      else preference({...preferences,language:id});
-                      setPicker(null);
-                    }}><Text style={{color:colors.ink}}>{picker!=='theme'&&id==='system'?accountMessage('naSystemLanguage','System language'):label}</Text></Pressable>)}
-                {action(accountMessage('naDone','Done'),'checkmark-outline',()=>setPicker(null))}
-              </View>
+          {tab[0]==='settings'?<View style={{gap:16}}>
+          <DisplayPreferences colors={colors} active={screenActive} disabled={pending}
+            preferences={preferences} change={preference} reducedMotion={reducedMotion}/>
+          {token&&<>
+            <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
+              <SignInGroups owner={account.id} key={'groups-'+generation} token={token} colors={colors}/>
             </View>
-          </Modal>
-          {action(accountMessage('naTheme','Theme')+' · '+(({system:accountMessage('naSystemTheme','System theme'),light:accountMessage('naLight','Light'),dark:accountMessage('naDark','Dark')} as Record<string,string>)[preferences.theme]??preferences.theme),'contrast-outline',()=>setPicker('theme'))}
-          {action(accountMessage('naLanguage','Language')+' · '+(preferences.language==='system'?accountMessage('naSystemLanguage','System language'):languages.find(([id])=>id===preferences.language)?.[1]??accountMessage('naSystemLanguage','System language')),'language-outline',()=>setPicker('language'))}
-          {token&&<><TrackedItems key={token+":alerts"} settings offline={!!offline} accountHost={accountHost} request={(path,data)=>nativeRequest(path,token,data)} colors={colors}/><ContainerPreferences token={token} colors={colors}/><DavSettings key={token} token={token} colors={colors}/></>}
-          {action(accountMessage('shInternetAccounts','Internet Accounts'),'mail-open-outline',()=>pushTab(pages.find(page=>page[0]==='mail-clients')!))}
-          {action(accountMessage('shSupport','Support'),'help-circle-outline',()=>pushTab(pages.find(page=>page[0]==='support')!))}
-          {action(accountMessage('shDevDocs',"Developer documentation"),'book-outline',()=>void openBrowserAsync(accountHost+'/docs'))}
-          {action(accountMessage('shViewIntro',"View introduction") ,'information-circle-outline',()=>{setIntroStep(0);setIntro(true);})}
-          {action(accountMessage('shVersionHistory',"Version history"),'book-outline',()=>openRelease('history'))}
-          {action(accountMessage('updateDiagnostics','Update diagnostics'),'information-circle-outline',()=>setOtaDiagnostics(true))}
+            {account.id&&<AccountNotifications key={`alerts-${generation}`} offline={!!offline} owner={account.id}
+              accountHost={accountHost} colors={colors}
+              request={(path,data,signal)=>nativeRequest(path,token,data,undefined,signal)}
+              preview={paint=>previewNativeDashboardRead(token,notificationPath,paint)}/>}
+            <View style={[styles.card,{backgroundColor:colors.panel,borderColor:colors.line,borderWidth:1}]}>
+              <ContainerPreferences token={token} colors={colors}/>
+            </View>
+            <DavSettings key={`dav-${generation}-${!!offline}`} token={token} colors={colors} offline={!!offline}/>
+          </>}
+          <SettingsList colors={colors} disabled={pending} options={[
+            {label:accountMessage('shInternetAccounts','Internet Accounts'),icon:'mail-open-outline',press:()=>pushTab(pageById['mail-clients'])},
+            {label:accountMessage('shSupport','Support'),icon:'help-circle-outline',press:()=>pushTab(pageById.support)},
+            {label:accountMessage('shDevDocs','Developer documentation'),icon:'code-slash-outline',indicator:'external',press:()=>void openBrowserAsync(accountHost+'/docs')},
+            {label:accountMessage('shViewIntro','View introduction'),icon:'compass-outline',press:()=>{setIntroStep(0);setIntro(true);}}
+          ]}/>
+          <SettingsList colors={colors} disabled={pending} options={[
+            {label:accountMessage('shVersionHistory','Version history'),icon:'time-outline',press:()=>openRelease('history')},
+            {label:accountMessage('updateDiagnostics','Update diagnostics'),icon:'pulse-outline',press:()=>setOtaDiagnostics(true)},
+            {label:formatAccountMessage('uiVersionNumber',{version:currentRelease.version}),icon:'information-circle-outline',indicator:'none',press:developerPanel.tap}
+          ]}/>
           <Modal visible={screenActive&&otaDiagnostics} presentationStyle="pageSheet" onRequestClose={()=>setOtaDiagnostics(false)}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}}>
               <ScrollView contentContainerStyle={[styles.content,{gap:16}]}>
@@ -933,11 +1015,12 @@ function NativeAccount() {
               </ScrollView>
             </SafeAreaView>
           </Modal>
-          {action(formatAccountMessage('uiVersionNumber',{version:currentRelease.version}),'information-circle-outline',developerPanel.tap)}
           {developerPanel.revealed&&<View onTouchStart={developerPanel.refresh}>
             <View style={{flexDirection:'row',alignItems:'center',gap:12}}><Text style={{color:colors.ink,flex:1}}>{accountMessage('uiDeveloperMode',"Developer Mode")}</Text>
               <Switch accessibilityLabel={accountMessage('uiDeveloperMode',"Developer Mode")} value={developer} onValueChange={toggleDeveloper}/></View>
-            {developer&&action(accountMessage('uiDeveloperOptions',"Developer Options"),'code-slash-outline',()=>{setSampleMode(false);developerPanel.show();})}
+            {developer&&<SettingsList colors={colors} disabled={pending} options={[
+              {label:accountMessage('uiDeveloperOptions','Developer Options'),icon:'code-slash-outline',press:()=>{setSampleMode(false);developerPanel.show();}}
+            ]}/>}
           </View>}
           <Modal visible={screenActive&&developer&&developerPanel.open} presentationStyle="pageSheet" onRequestClose={developerPanel.hide}>
             <SafeAreaView style={{flex:1,backgroundColor:colors.panel}} onTouchStart={developerPanel.refresh}>
@@ -951,7 +1034,9 @@ function NativeAccount() {
               </ScrollView>
             </SafeAreaView>
           </Modal>
-          {account.profile&&action(accountMessage('shDeleteAccount',"Delete account"),'trash-outline',()=>setDeleteName(''))}
+          {account.profile&&<SettingsList colors={colors} disabled={pending||!!offline} options={[
+            {label:accountMessage('shDeleteAccount','Delete account'),icon:'trash-outline',danger:true,indicator:'none',press:()=>setDeleteName('')}
+          ]}/>}
           {deleteName!==null&&<View style={{gap:10}}>
             <Text style={{color:colors.ink}}>{accountMessage('naDeleteWarning','Permanently remove your profile, account files, mail, and linked app data. Enter @{name} to confirm.').replace('{name}',account.profile?.username??'')}</Text>
             <TextInput accessibilityLabel={accountMessage('naDeleteLabel','Enter your username to confirm deletion')} value={deleteName} onChangeText={setDeleteName}
@@ -965,7 +1050,7 @@ function NativeAccount() {
           navigation={{active:screenActive,current:screenRoute.detail?.kind==='contact'||screenRoute.detail?.kind==='contact-edit'?screenRoute.detail:undefined,
             push:detail=>{if(tabRef.current===owner)pushRoute({...screenRoute,detail},nativeRouteKey(screenRoute),owner);},
             back:count=>popTab(nativeRouteKey(screenRoute),count,owner)}}
-          cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??token)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
+          cached={path=>readNativeDashboardRead(account.id!,token,path)} request={(path,data,method)=>nativeRequest(path,token,data,method)}/>:screenRoute.backupClient?<AppBackups offline={!!offline} client={screenRoute.backupClient} token={token} colors={colors}/>:<NativeSections key={(account.id??generation)+':'+tab[0]} section={tab[0] as NativeSection} account={account} token={token} colors={colors}
           expired={()=>void load(token).catch(()=>setError(accountMessage('naCheckFailed','Could not check your account.')))} reload={()=>load(token)} passkeys={()=>void openPasskeyEnrollment()}
           permissionClient={screenRoute.permissionClient} detail={screenRoute.detail}
           active={screenActive} offline={!!offline}
@@ -992,7 +1077,7 @@ function NativeAccount() {
             if(next)pushTab(next,client);
           }}/>}
         {error&&!signedOut&&<Text accessibilityRole="alert" style={{color:colors.ink}}>{error}</Text>}</>}
-  </ScrollView>;};
+  </ScreenScroll>;};
   const fullscreenFilePreview=
     showTabs&&selectedTab==='files'&&filePreviewVisible;
 
@@ -1003,12 +1088,12 @@ function NativeAccount() {
     style={[styles.screen,{backgroundColor:signedOut?'#101c36':colors.background}]}>
     <StatusBar barStyle={signedOut||dark?'light-content':'dark-content'}/>
     {signedOut&&<SignInSky animate={!reducedMotion&&foreground}/>}
-    {!fullscreenFilePreview&&<View style={styles.header}>
+    {!fullscreenFilePreview&&!editingLandscape&&!signedOut&&<View style={styles.header}>
       {showTabs&&<Pressable accessibilityLabel={accountMessage('shOpenSidebar','Open page sidebar')} accessibilityRole="button"
         accessibilityState={{expanded:sidebarOpen}} onPress={()=>drawer.current?.openDrawer()} style={{padding:10}}>
         <Ionicons name="menu-outline" size={26} color={colors.accent}/>
       </Pressable>}
-      <Ionicons name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
+      <Ionicons accessible={false} name="id-card-outline" color={signedOut?'#a9c6ff':colors.accent} size={28}/>
       <Text style={[styles.brand,{color:signedOut?'#f5f8ff':colors.ink}]}>X-Center ID</Text>
       {showTabs&&music.state?.status.playing&&
         <MusicIndicator
@@ -1035,16 +1120,16 @@ function NativeAccount() {
     <ReleaseNotes mode={releaseNotes} rows={releaseRows} previous={releaseBaseline} colors={colors} developer={developer}
       close={()=>openRelease(null)} open={openRelease} back={releaseBack?()=>{setReleaseNotes(releaseBack);setReleaseBack(null);}:()=>openRelease(null)}/>
     {token&&account&&!locked&&!releaseNotes&&
-      <IncomingFileShare key={token} token={token}
+      <IncomingFileShare key={`share-${generation}`} token={token}
         username={account.profile?.username??'Account'}
         onUploaded={()=>setSharedUploadRevision(value=>value+1)}
         colors={colors}/>}
     {showTabs ? <Tabs.Host
-      key={token}
+      key={`tabs-${generation}`}
       tabBarHidden={fullscreenFilePreview}
       colorScheme={dark?'dark':'light'}
       nativeContainerStyle={{backgroundColor:colors.background}}
-      ios={{tabBarTintColor:colors.accent,tabBarMinimizeBehavior:'never'}}
+      ios={{tabBarTintColor:colors.accent,tabBarMinimizeBehavior:Platform.OS==='ios'&&parseInt(Platform.Version,10)>=26?'never':undefined}}
       navStateRequest={{selectedScreenKey:selectedTab,baseProvenance:nativeTabProvenance.current}}
       onTabSelected={({nativeEvent})=>{
         const {selectedScreenKey,provenance,actionOrigin}=nativeEvent;
@@ -1065,9 +1150,9 @@ function NativeAccount() {
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
     >{id==='files'&&account&&token
-      ?<NativeFileStack
-      key={token}
+      ?<NativeFileStack key={account.id}
       offline={!!offline}
+      resumedEdits={resumedEdits}
       active={selectedTab==='files'}
       onConnectionLost={()=>openOffline(token)}
       refreshSignal={sharedUploadRevision}
@@ -1087,7 +1172,7 @@ function NativeAccount() {
         nativeRouteKey(item),nativeEvent.dismissCount,id
       )}
       headerConfig={{hidden:index===0,title:item.detail?.kind==='contact'?accountMessage('dxContact','Contact'):
-        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):pageById[item.page][1],backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
+        item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):navigationLabel(item.page,pageById[item.page][1]),backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>
       {(
         selectedTab===id||
@@ -1099,9 +1184,18 @@ function NativeAccount() {
       )&&renderBody(
         item,id,
         selectedTab===id&&
-          index===navigation.stacks[id].length-1
+          index===navigation.stacks[id].length-1,
+        index>0
       )}
-      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>:renderBody()}
+      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>
+      :signedOut&&!stored.length?loginPanel(false):renderBody()}
+    {addingLogin&&<Modal visible animationType={reducedMotion?'none':'slide'} onRequestClose={cancelAdd}>
+      <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:'#101c36'}}>
+        <StatusBar barStyle="light-content"/>
+        <SignInSky animate={foreground&&!reducedMotion}/>
+        {loginPanel(true)}
+      </SafeAreaView></SafeAreaProvider>
+    </Modal>}
   </SafeAreaView>;
   if(!showTabs||!account)return screen;
   return <DrawerLayout ref={drawer} drawerPosition={DrawerPosition.LEFT} drawerType={DrawerType.FRONT}
@@ -1111,20 +1205,23 @@ function NativeAccount() {
     }
     drawerBackgroundColor={colors.panel} overlayColor="#0007"
     onDrawerOpen={()=>setSidebarOpen(true)} onDrawerClose={()=>{setSidebarOpen(false);setSwitching(false);}}
-    renderNavigationView={()=> <SafeAreaView style={styles.sidebar} onAccessibilityEscape={closeSidebar}
+    renderNavigationView={()=> <SafeAreaView edges={['top','left','bottom']} style={styles.sidebar} onAccessibilityEscape={closeSidebar}
       accessibilityViewIsModal={sidebarOpen}>
       <View style={styles.sidebarContent}>
-        <ScrollView>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityState={{selected:tab[0]===page[0]}}
+        <ScrollView style={{flex:1}}>{sidebarPages.filter(id=>id!=='admin'||account.admin).map(id=>pageById[id]).map(page=><Pressable key={page[0]} accessibilityRole="button" accessibilityLabel={navigationLabel(page[0],page[1])} accessibilityState={{selected:tab[0]===page[0]}}
           onPress={()=>{setTab(page);closeSidebar();setSampleMode(false);}}
           style={{minHeight:48,flexDirection:'row',gap:12,alignItems:'center',paddingHorizontal:12,borderRadius:10,backgroundColor:tab[0]===page[0]?colors.soft:colors.panel}}>
-          <Ionicons name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink}}>{navigationLabel(page[0],page[1])}</Text>
+          <Ionicons accessible={false} name={page[2]} size={21} color={colors.accent}/><Text style={{color:colors.ink,flex:1,paddingVertical:8}}>{navigationLabel(page[0],page[1])}</Text>
         </Pressable>)}</ScrollView>
-        {switching&&<View style={[styles.card,{backgroundColor:colors.soft}]}>{accountRows(stored.filter(entry=>entry.token!==token))}</View>}
+        {switching&&<ScrollView style={{flexGrow:0,flexShrink:0,maxHeight:'52%',borderRadius:20,marginVertical:8,backgroundColor:colors.soft}} contentContainerStyle={styles.card}>
+          {accountRows(stored.filter(entry=>entry.token!==token))}
+          {!!switchError&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{switchError}</Text>}
+        </ScrollView>}
         <View style={{flexDirection:'row',alignItems:'center',gap:8,borderTopWidth:1,borderColor:colors.line}}>
           <Pressable accessibilityRole="button" accessibilityState={{expanded:switching}} onPress={()=>setSwitching(!switching)}
             style={{minHeight:48,flex:1,flexDirection:'row',alignItems:'center',gap:8}}>
-            {account.profile?.hasPicture?<Image source={{uri:account.profile?.avatar??accountHost+'/account/avatar',headers:{Authorization:'Bearer '+token,'X-AuthNJS-Native':'account-manager'}}}
-              style={{width:30,height:30,borderRadius:15}}/>:<Ionicons name="person-circle-outline" size={30} color={colors.accent}/>}
+            {activePortrait?<Image source={activePortrait}
+              style={{width:30,height:30,borderRadius:15}}/>:<Ionicons accessible={false} name="person-circle-outline" size={30} color={colors.accent}/>}
             <Text numberOfLines={1} style={{color:colors.ink,flex:1}}>@{account.profile?.username??accountMessage('uiAccountLabel','Account')}</Text>
           </Pressable>
           <Pressable accessibilityRole="button" accessibilityLabel={accountMessage('shSignOut','Sign out')} onPress={()=>void signOut()} style={{padding:12}}>
@@ -1138,7 +1235,7 @@ function NativeAccount() {
 
 export default function App(){
   useEffect(()=>{clearInterruptedPhotoImports();},[]);
-  return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><NativeAccount/></SafeAreaProvider></GestureHandlerRootView>;
+  return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><UpdateProvider><NativeAccount/></UpdateProvider></SafeAreaProvider></GestureHandlerRootView>;
 }
 
 const styles=StyleSheet.create({
@@ -1147,15 +1244,13 @@ const styles=StyleSheet.create({
   sidebarContent:{flex:1,paddingHorizontal:14,paddingTop:10},
   tour:{flexGrow:1,justifyContent:'center',gap:24},
   tourLogo:{width:58,height:58,borderRadius:15},
-  signInContent:{flexGrow:1,justifyContent:'center',maxWidth:520},
-  signInGroup:{gap:18},
-  signInLogo:{width:52,height:52,borderRadius:14,alignSelf:'center'},
+  signInContent:{flexGrow:1,justifyContent:'center',maxWidth:520,paddingVertical:12},
   header:{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:20,paddingVertical:15},
   brand:{fontSize:22,fontWeight:'800',letterSpacing:-.7},
   preferenceChoices:{flexDirection:'row',flexWrap:'wrap',gap:6},
   content:{width:'100%',maxWidth:720,alignSelf:'center',paddingHorizontal:18,paddingVertical:26,gap:14},
   title:{fontSize:31,fontWeight:'800',letterSpacing:-.9},
   card:{gap:12,padding:17,borderRadius:20},
-  button:{alignSelf:'flex-start',minHeight:48,alignItems:'center',flexDirection:'row',paddingHorizontal:14,
+  button:{alignSelf:'flex-start',maxWidth:'100%',minHeight:48,alignItems:'center',flexDirection:'row',paddingHorizontal:14,
     paddingVertical:10,borderRadius:12,gap:8},
 });

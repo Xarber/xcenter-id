@@ -1,6 +1,6 @@
 import {accountMetadata} from './account-metadata.mjs';
 import {test} from 'node:test';import assert from 'node:assert/strict';import {createHash,randomBytes} from 'node:crypto';
-import {mkdtempSync,rmSync,readFileSync} from 'node:fs';import {join} from 'node:path';import {tmpdir} from 'node:os';import {DatabaseSync} from 'node:sqlite';import {once} from 'node:events';
+import {mkdtempSync,rmSync,readFileSync} from 'node:fs';import {join} from 'node:path';import {tmpdir} from 'node:os';import {DatabaseSync} from './fixtures/database.mjs';import {once} from 'node:events';
 import {createAccounts} from './accounts.mjs';import {openMailCredentials} from './mail-credentials.mjs';import {openMailStore} from './mail-store.mjs';
 import {createMailSubmission} from './mail-submission.mjs';import nodemailer from 'nodemailer';
 

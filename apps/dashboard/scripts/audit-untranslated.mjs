@@ -78,6 +78,8 @@ const args=process.argv.slice(2);
 const json=args.includes('--json');
 const only=args.filter(arg=>!arg.startsWith('--'));
 const files=only.length?only.map(file=>join(root,file)):(await readdir(root)).filter(name=>name.endsWith('.tsx')).map(name=>join(root,name));
+// The signed-out dashboard imports this component from the local package.
+if(!only.length)files.push(join(root,'../../../packages/expo/index.tsx'));
 const report=[];
 for(const file of files.sort()){
   const strings=scan(file,await readFile(file,'utf8'));

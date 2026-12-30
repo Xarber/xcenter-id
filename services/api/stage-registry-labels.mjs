@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Operate only on a stopped, verified snapshot and a new private destination.
 // The old service must never open the replacement before a compatible rollback exists.
-import {DatabaseSync,backup} from 'node:sqlite';
+import {DatabaseSync,backup} from './secure-database.mjs';
 import {chmodSync,mkdirSync,readFileSync,renameSync} from 'node:fs';
 import {resolve,join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {configuredProfileKey,readProfileEnvelope} from './account-metadata.mjs';
+import {registryGroupTriggers} from './sign-in-groups.mjs';
 import {createRegistryGuard,registryCipher,registryColumns,registryLabels} from './registry-labels.mjs';
 
 function verifyKey(source,key){
@@ -20,7 +21,10 @@ function verifyKey(source,key){
 
 function verifySchema(db){
   db.exec('PRAGMA trusted_schema=OFF; PRAGMA temp_store=MEMORY');
-  if(db.prepare("SELECT 1 FROM sqlite_schema WHERE type IN ('trigger','view') OR name='registry_label_format'").get())
+  // A familiar trigger name alone is insufficient. Compare the entire SQL
+  // definition to the provider's canonical trigger before any write.
+  if(db.prepare("SELECT 1 FROM sqlite_schema WHERE type='view' OR name='registry_label_format'").get()||
+     db.prepare("SELECT sql FROM sqlite_schema WHERE type='trigger'").all().some(row=>!registryGroupTriggers.includes(row.sql)))
     throw Error('Unknown or already protected registry.');
   for(const [table,id,column,kind] of registryColumns){
     const columns=db.prepare('SELECT name FROM pragma_table_info(?) ORDER BY cid').all(table).map(row=>row.name);
@@ -49,6 +53,10 @@ export async function stageRegistryLabels(source,directory,key){
   try{
     verifySchema(original);
     check(original);
+    const groups=db=>db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='signin_groups'").get()
+      ?db.prepare('SELECT * FROM signin_groups ORDER BY id').all().map(row=>[row.id,row.developer,row.version,cipher.open('sign-in-group',row.developer,row.id,row.label)])
+      :[];
+    const originalGroups=groups(original);
     mkdirSync(directory,{mode:0o700});
     await backup(original,target);
     chmodSync(target,0o600);
@@ -72,6 +80,7 @@ export async function stageRegistryLabels(source,directory,key){
     check(copy);
     copy.close();
     copy=new DatabaseSync(target,{readOnly:true});
+    if(JSON.stringify(groups(copy))!==JSON.stringify(originalGroups))throw Error('Sign-in group labels did not round-trip.');
     const labels=registryLabels(copy,key);
     if(!labels.sealed)throw Error('Protected registry is missing its marker.');
     // Read every field from the final file through the normal SQL functions.

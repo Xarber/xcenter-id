@@ -36,7 +36,7 @@ class NightlyTests(unittest.TestCase):
         self.signer = f"Signer #1 certificate SHA-256 digest: {nightly.ANDROID_SIGNER}\n"
 
     def inspect(self):
-        with zipfile.ZipFile(self.directory / f"AuthNJS-v{self.version}-ios-unsigned.ipa", "w") as archive:
+        with zipfile.ZipFile(self.directory / f"xcenter-id-v{self.version}-ios-unsigned.ipa", "w") as archive:
             archive.writestr("Payload/X-Center ID.app/Info.plist", plistlib.dumps(self.info))
         with patch.object(subprocess, "check_output", side_effect=[self.badging, self.signer]):
             return nightly.inspect(self.directory, "aapt", "apksigner", "Xarber/xcenter-id")
@@ -46,6 +46,17 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(current["tag"], "nightly-60-60-aaaaaaaaaaaa")
         self.assertEqual(current["android"]["minimumSdk"], 24)
         self.assertEqual(current["ios"]["minimumOS"], "16.0")
+
+    def test_build_tools_37_and_strict_single_certificate(self):
+        for scheme in ("V3.0", "V3.1"):
+            self.signer = f"{scheme} Signer: certificate SHA-256 digest: {nightly.ANDROID_SIGNER}\n"
+            self.assertEqual(self.inspect()["android"]["signerSha256"], nightly.ANDROID_SIGNER)
+        good = self.signer
+        for line in ("", good + good, good + "Signer #2 certificate SHA-256 digest: " + "1" * 64,
+                     good.replace(nightly.ANDROID_SIGNER, "0" * 64), good.replace("V3.1", "UNKNOWN")):
+            self.signer = line
+            with self.assertRaisesRegex(ValueError, "signing identity"):
+                self.inspect()
 
     def test_wrong_signer_and_simulator_refused(self):
         original_signer = self.signer
@@ -59,7 +70,7 @@ class NightlyTests(unittest.TestCase):
 
     def test_version_floor_and_stable_monotonicity(self):
         current = self.inspect()
-        assets = [{"name": "AuthNJS-v1.9.13-android-universal.apk"}]
+        assets = [{"name": "xcenter-id-v1.9.13-android-universal.apk"}]
         nightly.check_history(current, [[{"tag_name": "stable-59-59-bbbbbbbbbbbb", "assets": assets}]])
         with self.assertRaisesRegex(ValueError, "advance"):
             nightly.check_history(current, [[{"tag_name": "stable-60-59-bbbbbbbbbbbb", "assets": assets}]])

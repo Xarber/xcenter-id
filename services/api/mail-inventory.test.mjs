@@ -2,15 +2,17 @@
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {Readable} from 'node:stream';
+import {EventEmitter} from 'node:events';
 import {handleInbox} from './mail-routes.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {test} from 'node:test';
 import {openMailStore} from './mail-store.mjs';
 import {mailboxPage,standardMailFolders} from './mailbox-views.mjs';
 import {createMailPreviewCache} from './mail-preview-cache.mjs';
+import {MailboxBusy} from './mail-preview-batches.mjs';
 
 function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),'xid-inventory-'));
@@ -48,15 +50,89 @@ test('inbox queries stay on indexed owner and message identifiers for pages and 
   const prepare=t.mock.method(DatabaseSync.prototype,'prepare');
   const {inspect}=fixture(t);
   const queries=prepare.mock.calls.map(c=>c.arguments[0]).filter(sql=>
-    sql.includes('ORDER BY i.received DESC,i.id LIMIT 101')||sql.startsWith('DELETE FROM inbox WHERE owner=? AND id=? AND'));
+    sql.includes('ORDER BY i.received DESC,i.id LIMIT 10')||sql.startsWith('DELETE FROM inbox WHERE owner=? AND id=? AND'));
   prepare.mock.restore();
-  assert.equal(queries.length,3);
+  assert.equal(queries.length,4);
   for(const sql of queries){
     const plan=inspect.prepare('EXPLAIN QUERY PLAN '+sql).all(...Array(sql.split('?').length-1).fill('sample')).map(p=>p.detail).join(' ');
     assert.doesNotMatch(plan,/\bSCAN\b|USE TEMP B-TREE/);
     assert.match(plan,/SEARCH m .*USING (?:COVERING )?INDEX .*\(id=\?\)/);
     if(sql.startsWith('SELECT'))assert.match(plan,/COVERING INDEX inbox_delivery/);
   }
+});
+
+test('a concurrent final deletion restarts the projection before it returns any mail',async t=>{
+  const {store}=fixture(t);
+  store.notice('a',Buffer.from('Subject: Before deletion\r\n\r\nBody'));
+  const original=store.previewBatch;
+  store.previewBatch=async(owner,rows)=>{
+    const data=await original(owner,rows);
+    assert.equal(store.remove(owner,rows[0].id),true);
+    return data;
+  };
+  const page=await mailboxPage(store,'a',new URLSearchParams('folder=INBOX'));
+  assert.equal(page.total,0);
+  assert.deepEqual(page.messages,[]);
+  assert.equal(page.folders[0].total,0);
+});
+
+test('a busy inbox provides a retry time and a revoked session cannot receive previews',async t=>{
+  const {store}=fixture(t);
+  store.notice('a',Buffer.from('Subject: Private subject\r\n\r\nBody'));
+  let session={owner:'a'};
+  const read=async()=>{
+    const req={method:'GET',url:'/account/inbox?folder=INBOX'};
+    const res={setHeader(key,value){this[key]=value;},writeHead(status){this.status=status;return this;},
+      end(body){this.body=body;}};
+    await handleInbox(req,res,'/account/inbox',{current:()=>session},store);
+    assert.doesNotMatch(res.body,/Private subject/);
+    return res;
+  };
+  const original=store.previewBatch;
+  store.previewBatch=()=>{throw new MailboxBusy();};
+  const busy=await read();
+  assert.equal(busy.status,429);
+  assert.equal(busy['Retry-After'],'2');
+  store.previewBatch=async(...args)=>{
+    const result=await original(...args);
+    session=null;
+    return result;
+  };
+  assert.equal((await read()).status,403);
+});
+
+test('page pressure is bounded before expanding rows and disconnected readers stop waiting',async t=>{
+  const {store}=fixture(t);
+  for(let n=0;n<26;n++)store.notice('a',Buffer.from('Subject: Example '+n+'\r\n\r\nBody'));
+  const gate=Promise.withResolvers(),entered=Promise.withResolvers();
+  const scan=t.mock.method(store,'mailboxIndex');
+  let started=0;
+  const original=store.previewBatch;
+  store.previewBatch=async(...args)=>{
+    if(++started===16)entered.resolve();
+    await gate.promise;
+    return original(...args);
+  };
+  const params=new URLSearchParams('folder=INBOX');
+  const read=(res={})=>mailboxPage(store,'a',params,res);
+  const responses=Array.from({length:16},()=>new EventEmitter());
+  const active=responses.map(read);
+  await entered.promise;
+  const waiting=Array.from({length:40},()=>new EventEmitter());
+  const aborted=waiting.map(res=>assert.rejects(read(res),MailboxBusy));
+  await assert.rejects(read(),MailboxBusy);
+  assert.equal(scan.mock.callCount(),16);
+  for(const res of waiting)res.emit('close');
+  await Promise.all(aborted);
+  const recovered=read();
+  responses[0].destroyed=true;
+  const disconnected=assert.rejects(active[0],MailboxBusy);
+  gate.resolve();
+  await disconnected;
+  assert.equal((await recovered).total,26);
+  assert.equal((await Promise.all(active.slice(1))).length,15);
+  assert.equal(started,33);
+  assert.equal(scan.mock.callCount(),17);
 });
 
 test('sealed folders and inbox totals stay owner-scoped across moves, flags and deletes',async t=>{
@@ -110,6 +186,53 @@ test('preview reuse cannot return deleted, inaccessible, modified or corrupted m
   assert.equal(store.remove('a',id),true);
   assert.deepEqual(await read(),[]);
   assert.equal(store.preview('a',id),null);
+});
+
+test('one burst reuses raw inventory only until the next turn or a local or external write',async t=>{
+  const {store,inspect}=fixture(t);
+  const raw=Buffer.from('Subject: Example\r\n\r\nBody');
+  for(const name of ['a','b'])store.notice(name,raw);
+  const statement=inspect.prepare('SELECT 1');
+  const prototype=Object.getPrototypeOf(statement);
+  const all=t.mock.method(prototype,'all'),iterate=t.mock.method(prototype,'iterate');
+  const reads=()=>[...all.mock.calls,...iterate.mock.calls].filter(call=>call.this.source.includes('SELECT m.uid,m.folder,m.flags')).length;
+  const get=owner=>store.mailboxIndex(owner,standardMailFolders)[0].rows[0];
+  const first=get('a');
+  first.flags.push('fake');
+  first.id='mutated';
+  const original=get('a');
+  assert.deepEqual(original.flags,[]);
+  assert.notEqual(original.id,first.id);
+  assert.equal(reads(),1);
+  assert.notEqual(get('b').id,original.id);
+  assert.equal(reads(),2);
+  store.imapFlags('a',original.id,['\\Seen']);
+  assert.deepEqual(get('a').flags,['\\Seen']);
+  assert.equal(reads(),3);
+  inspect.prepare('UPDATE mail_items SET flags=? WHERE id=?').run('[]',original.id);
+  assert.deepEqual(get('a').flags,[]);
+  assert.equal(reads(),4);
+  await new Promise(resolve=>setImmediate(resolve));
+  get('a');
+  assert.equal(reads(),5);
+});
+
+test('one visible-page badge query checks membership separately from preview reuse',async t=>{
+  const {store,inspect}=fixture(t);
+  const raw=Buffer.from('Subject: Example\r\n\r\nBody');
+  for(let n=0;n<55;n++)store.notice('a',raw,{verified:true,admin:n%2===0});
+  store.notice('b',raw,{admin:true});
+  const get=()=>mailboxPage(store,'a',new URLSearchParams());
+  const single=t.mock.method(store,'trust');
+  const page=await get();
+  assert.equal(page.messages.length,50);
+  assert.equal(single.mock.callCount(),0);
+  assert.ok(page.messages.every(item=>item.badges.verified));
+  const other=store.imapList('b','INBOX')[0].id;
+  assert.equal(store.pageTrust('a',[other]).size,0);
+  const id=page.messages[0].id;
+  inspect.prepare('DELETE FROM inbox_trust WHERE id=?').run(id);
+  assert.deepEqual((await get()).messages[0].badges,{verified:false,admin:false});
 });
 
 test('preview parser work is shared, owner-bound, expiring, size and entry limited',async()=>{

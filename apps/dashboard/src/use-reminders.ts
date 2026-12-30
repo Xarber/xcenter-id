@@ -28,30 +28,43 @@ export function useReminders(enabled:boolean,{owner,offline,outbox,request,cache
     if(!offline)void cached('reminders').then(data=>{
       if(current()&&!settled&&valid(data))setRemote(data.items);
     }).catch(()=>{});
-    void (async()=>{
-      try{
-        const rows=outbox?await readReminders(owner,outbox()):[];
-        if(!current())return;
-        setPending(rows);
-        if(!offline&&outbox&&rows.some(r=>!r.conflict)){
-          void flushReminders(owner,outbox(),(path,payload)=>{
-            if(!current())throw Error('Account changed.');
-            return request(path,payload);
-          }).catch(()=>{});
-        }
-      }catch{
-        if(current())setError(t('todoStorage','Cannot open saved changes on this device.'));
-      }
+    // Let a short visit warm the offline copy even when another tab owns
+    // the journal. Editing and replay require both reads to have finished.
+    let denied=false;
+    async function readList(){
       try{
         const data=await request('reminders');
         if(!valid(data))throw Error();
         if(current())setRemote(data.items);
+        return true;
       }catch(reason){
-        if(!current())return;
-        if([401,403].includes((reason as {status:number})?.status)){setRemote(undefined);setPending([]);}
+        if(!current())return false;
+        denied=[401,403].includes((reason as {status:number})?.status);
+        if(denied){setRemote(undefined);setPending([]);}
         setError(offline?t('todoNoCache','Connect once to load reminders.'):t('todoUnavailable','Could not refresh reminders.'));
-      }finally{settled=true;if(current())busy(false);}
-    })();
+        return false;
+      }finally{settled=true;}
+    }
+    async function readJournal(){
+      try{
+        const rows=outbox?await readReminders(owner,outbox()):[];
+        if(current()&&!denied)setPending(rows);
+        return rows;
+      }catch{
+        if(current()&&!denied)setError(t('todoStorage','Cannot open saved changes on this device.'));
+        return [];
+      }
+    }
+    void Promise.all([readList(),readJournal()]).then(([available,rows])=>{
+      if(!current())return;
+      busy(false);
+      if(available&&!offline&&outbox&&rows.some(r=>!r.conflict)){
+        void flushReminders(owner,outbox(),(path,payload)=>{
+          if(!current())throw Error('Account changed.');
+          return request(path,payload);
+        }).catch(()=>{});
+      }
+    });
     return ()=>{++generation.current;unwatch();};
   },[enabled,owner,offline,refresh,!!outbox]);
   const items=useMemo(()=>previewReminders(remote??[],pending),[remote,pending]);

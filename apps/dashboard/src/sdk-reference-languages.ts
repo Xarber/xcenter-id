@@ -1,4 +1,4 @@
-import type { Reference } from './sdk-reference';
+import { sdkInstall, type Reference } from './sdk-reference.ts';
 
 export const languages = {
   javascript: 'JavaScript',
@@ -119,16 +119,56 @@ native['create-server-oauth'] = {
 };
 const transaction = 'Single-use value from begin. Save it before opening the browser and consume it atomically on callback.';
 const promptConsent = (type:string) => argument('promptConsent',type,'Defaults to false. Requests a new consent screen. offline_access also asks for consent in the applicable flow.');
+native['sign-in-groups'] = {
+  swift:snippet('getSignInGroup(_ identity: [String: Any]) → String?',
+    [argument('identity','[String: Any]','Validated identity from XCenterID.')],
+    'import XCenterID\nlet label = getSignInGroup(identity)'),
+  kotlin:snippet('getSignInGroup(identity: JSONObject): String?',
+    [argument('identity','JSONObject','Validated profile returned by XCenterOAuth.')],
+    'import it.xcenter.id.getSignInGroup\nval label = getSignInGroup(result.profile)'),
+  dart:snippet('String? getSignInGroup(Map<String, dynamic> identity)',
+    [argument('identity','Map<String, dynamic>','Validated identity from the Dart or Flutter sign-in result.')],
+    "import 'package:xcenter_id/xcenter_id.dart';\nfinal label = getSignInGroup(result.identity);"),
+};
+const selectInfo='Pass the complete short-lived selection from Account Overview on a tap. Never save or log it.';
+const hintSetup='The protected store holds a device-only reference. A missing suggestion preserves ordinary sign-in.';
+const reviewInfo='Only use this action for an existing link. Save the verified product session and update the controlled profile in place. If consent is needed, offer Review access as a separate tap.';
+native['account-suggestion'] = {
+  swift:snippet('XCenterAccountSelection.suggestion(clientID: String) async → XCenterAccountSelection?',[
+    argument('clientID','String','Registered app using its configured Keychain access groups.'),
+  ],'import XCenterID\nlet offer = await XCenterAccountSelection.suggestion(clientID: clientID)',undefined,hintSetup),
+  kotlin:snippet('XCenterAccountSelection.suggestion(clientId: String, reference: String?): XCenterAccountSelection?',[
+    argument('clientId','String','Registered app with signed sibling package configuration.'),
+    argument('reference','String?','Read through AccountHintStore(context) on the IO dispatcher.'),
+  ],'import it.xcenter.id.XCenterAccountSelection\nimport it.xcenter.id.hints.AccountHintStore\nimport kotlinx.coroutines.Dispatchers\nimport kotlinx.coroutines.withContext\n\nval offer = withContext(Dispatchers.IO) {\n    XCenterAccountSelection.suggestion(clientId, AccountHintStore(context).read())\n}',undefined,hintSetup),
+  dart:snippet('XCenterAccountSelection.suggestion(String clientId) → Future<XCenterAccountSelection?>',[
+    argument('clientId','String','The registered app on Apple or Android with the native plugin configured.'),
+  ],"import 'package:xcenter_id/xcenter_id.dart';\nfinal offer = await XCenterAccountSelection.suggestion(clientId);",undefined,hintSetup),
+};
+native['use-account'] = {
+  swift:snippet('oauth.useAccount(_ selection: XCenterAccountSelection, scopes: [String] = []) async throws',[
+    argument('selection','XCenterAccountSelection',selectInfo),argument('scopes','[String]',optionalScopes),
+  ],'guard item.linked else { return }\nlet result = try await oauth.useAccount(item, scopes: scopes)\ntry await saveProductSession(result)\nrefreshProfile(result.identity)',undefined,reviewInfo+' Server clients call try await server.useAccount(choice: choice, receipt: receipt).'),
+  kotlin:snippet('browser.signIn(client, scopes, selection): XCenterOAuth.Identity?',[
+    argument('client','XCenterOAuth','Registered public client for this Android app.'),
+    argument('scopes','Collection<String>',optionalScopes),argument('selection','XCenterAccountSelection',selectInfo),
+  ],'if (item.linked) {\n    val result = browser.signIn(client, scopes, item) ?: return\n    saveProductSession(result)\n    refreshProfile(result.profile)\n}',undefined,reviewInfo+' BrowserSignIn uses client.useAccount with the private binding for linked items. On a server worker call server.useAccount(choice, receipt).'),
+  dart:snippet('oauth.signIn({List<String> scopes = const [], XCenterAccountSelection? selection})',[
+    argument('scopes','List<String>',optionalScopes),argument('selection','XCenterAccountSelection?',selectInfo),
+  ],'if (item.linked) {\n  final result = await oauth.signIn(scopes: scopes, selection: item);\n  await saveProductSession(result);\n  refreshProfile(result.identity);\n}',undefined,reviewInfo+' The Flutter adapter retrieves the private binding. Standalone Dart uses oauth.useAccount(choice: choice, receipt: receipt, scopes: scopes).'),
+};
+const accountChoiceArg=argument('accountChoice','Optional string','The one-time first-link choice or switch. Omit for a normal sign-in. Never include a receipt in a URL.');
+const requestHintArg=argument('requestAccountHint','Optional boolean','Request a native hint only for configured protected storage. Native adapters manage this setting.');
 native['begin-sign-in'] = {
-  swift:snippet('oauth.begin(scopes: [String] = [], promptConsent: Bool = false) throws',[
-    argument('scopes','[String]',optionalScopes),promptConsent('Bool'),
-  ],'let attempt = try oauth.begin(scopes: ["app_data", "offline_access"])\ntry await saveLoginAttempt(attempt.transaction)\n// Open attempt.url in the system authentication browser.',undefined,'XCenterServerOAuth.begin() uses scopes from its configuration and takes no arguments.'),
-  kotlin:snippet('oauth.begin(scopes: Collection<String> = emptyList(), promptConsent: Boolean = false): Login',[
-    argument('scopes','Collection<String>',optionalScopes),promptConsent('Boolean'),
-  ],'val attempt = oauth.begin(scopes = listOf("app_data", "offline_access"))\nsaveLoginAttempt(attempt.transaction)\n// Open attempt.url in the system authentication browser.',undefined,'XCenterServerOAuth.begin() takes no arguments and uses configured scopes.'),
-  dart:snippet('oauth.begin({List<String> scopes = const [], bool promptConsent = false})',[
-    argument('scopes','List<String>',optionalScopes),promptConsent('bool'),
-  ],"final attempt = oauth.begin(scopes: ['app_data', 'offline_access']);\nawait saveLoginAttempt(attempt.transaction);\n// Send the browser to attempt.url.",undefined,'Flutter XCenterNativeOAuth.begin exposes scopes only. The shared XCenterOAuth type exposes promptConsent as shown.'),
+  swift:snippet('oauth.begin(scopes: [String] = [], promptConsent: Bool = false, accountChoice: String? = nil, requestAccountHint: Bool? = nil) throws',[
+    argument('scopes','[String]',optionalScopes),promptConsent('Bool'),accountChoiceArg,requestHintArg,
+  ],'let attempt = try oauth.begin(scopes: ["app_data", "offline_access"])\ntry await saveLoginAttempt(attempt.transaction)\n// Open attempt.url in the system authentication browser.',undefined,'XCenterServerOAuth.begin() uses configured scopes and accepts accountChoice and requestAccountHint.'),
+  kotlin:snippet('oauth.begin(scopes: Collection<String> = emptyList(), promptConsent: Boolean = false, accountChoice: String? = null, requestAccountHint: Boolean = false): Login',[
+    argument('scopes','Collection<String>',optionalScopes),promptConsent('Boolean'),accountChoiceArg,requestHintArg,
+  ],'val attempt = oauth.begin(scopes = listOf("app_data", "offline_access"))\nsaveLoginAttempt(attempt.transaction)\n// Open attempt.url in the system authentication browser.',undefined,'XCenterServerOAuth.begin() uses configured scopes and accepts accountChoice and requestAccountHint.'),
+  dart:snippet('oauth.begin({List<String> scopes = const [], bool promptConsent = false, String? accountChoice, bool requestAccountHint = false})',[
+    argument('scopes','List<String>',optionalScopes),promptConsent('bool'),accountChoiceArg,requestHintArg,
+  ],"final attempt = oauth.begin(scopes: ['app_data', 'offline_access']);\nawait saveLoginAttempt(attempt.transaction);\n// Send the browser to attempt.url.",undefined,'Flutter XCenterNativeOAuth.begin exposes scopes, accountChoice and requestAccountHint. The shared XCenterOAuth type exposes promptConsent as shown.'),
 };
 native['complete-sign-in'] = {
   swift:snippet('oauth.complete(_ returned: URL, transaction: XCenterOAuthTransaction) async throws',[
@@ -405,39 +445,43 @@ const nativeProfileArgs: Args = [
   argument('clientId','String','Registration ID used by Manage app.'),
   argument('signIn','Async closure','Starts the chosen system browser or product authentication adapter.'),
   argument('signOut','Async closure','Clears product credentials and updates the controlled profile.'),
+  argument('selectAccount','Optional async closure','Accept XCenterAccountSelection and pass it to the native signIn adapter. Update the profile after a verified result.'),
   argument('settings','Optional view','App-owned controls displayed in account details.'),
 ];
 const accountCard: NativeSet = {
-  swift:snippet('AccountOverview(profile:clientID:signIn:signOut:settings:)',nativeProfileArgs,
-    'import XCenterID\n\nAccountOverview(\n    profile: profile, clientID: clientID,\n    signIn: signIn, signOut: signOut\n) {\n    SyncSettings()\n}',undefined,'Provide a SwiftUI view builder for settings. The signIn and signOut closures are @MainActor, async and throwing.'),
-  kotlin:snippet('AccountOverview(profile, clientId, signIn, signOut, modifier, settings)',[
+  swift:snippet('AccountOverview(profile:clientID:signIn:signOut:selectAccount:settings:)',nativeProfileArgs,
+    'import XCenterID\n\nAccountOverview(\n    profile: profile, clientID: clientID,\n    signIn: signIn, signOut: signOut, selectAccount: applySelection\n) {\n    SyncSettings()\n}',undefined,'Provide a SwiftUI view builder for settings. The signIn and signOut closures are @MainActor, async and throwing.'),
+  kotlin:snippet('AccountOverview(profile, clientId, signIn, signOut, selectAccount, modifier, settings)',[
     ...nativeProfileArgs,argument('modifier','Modifier','Optional Compose layout modifier. Defaults to Modifier.'),
-  ],'import it.xcenter.id.AccountOverview\n\nAccountOverview(profile, clientId, ::signIn, ::signOut) {\n    SyncSettings()\n}',undefined,'The sign-in and sign-out callbacks are suspend functions. Settings is an optional Compose ColumnScope content block.'),
-  dart:snippet('AccountOverview({key, required profile, required clientId, required signIn, required signOut, settings})',[
+  ],'import it.xcenter.id.AccountOverview\n\nAccountOverview(profile, clientId, ::signIn, ::signOut, selectAccount = ::applySelection) {\n    SyncSettings()\n}',undefined,'The sign-in and sign-out callbacks are suspend functions. Settings is an optional Compose ColumnScope content block.'),
+  dart:snippet('AccountOverview({key, required profile, required clientId, required signIn, required signOut, selectAccount, settings})',[
     argument('key','Key?','Optional Flutter widget identity.'),...nativeProfileArgs,
-  ],"import 'package:xcenter_id/xcenter_id.dart';\n\nAccountOverview(\n  profile: profile, clientId: clientId,\n  signIn: signIn, signOut: signOut,\n  settings: const SyncSettings(),\n)",undefined,'signIn and signOut return Future<void>. Settings is a Widget. The profile accepts either a picture Uri or an ImageProvider avatar.'),
+  ],"import 'package:xcenter_id/xcenter_id.dart';\n\nAccountOverview(\n  profile: profile, clientId: clientId,\n  signIn: signIn, signOut: signOut,\n  selectAccount: applySelection,\n  settings: const SyncSettings(),\n)",undefined,'signIn and signOut return Future<void>. Settings is a Widget. The profile accepts either a picture Uri or an ImageProvider avatar.'),
 };
 native['account-overview']=accountCard;
 native['native-overview']=accountCard;
 
 native['swift-browser-sign-in'] = {
-  swift:snippet('BrowserSignIn(anchor:).signIn(config:) async throws',[
+  swift:snippet('BrowserSignIn(anchor:).signIn(config:selection:) async throws',[
     argument('anchor','ASPresentationAnchor','Window presenting the authentication session.'),
     argument('config','XCenterPublicConfig','Public registration ID, verified HTTPS callback and scopes.'),
     argument('using, scopes','XCenterOAuth, [String]','Alternate overloads take a preconfigured OAuth client and optional scopes. Defaults to [].'),
+    argument('selection','Optional XCenterAccountSelection',selectInfo),
   ],'import XCenterID\n\nlet config = try XCenterPublicConfig.load(file: configURL)\nlet browser = BrowserSignIn(anchor: window)\nif let session = try await browser.signIn(config: config) {\n    try await saveProductSession(session)\n}',undefined,'Cancellation returns nil. The managed overload validates the returned identity.'),
 };
 native['android-browser-sign-in'] = {
-  kotlin:snippet('BrowserSignIn(activity).signIn(config): XCenterOAuth.Identity?',[
+  kotlin:snippet('BrowserSignIn(activity).signIn(config, selection): XCenterOAuth.Identity?',[
     argument('activity','ComponentActivity','Create BrowserSignIn before the activity starts.'),
     argument('config','XCenterPublicConfig','Public registration ID, verified HTTPS callback and scopes.'),
     argument('client, scopes','XCenterOAuth, Collection<String>','Alternate overload takes the configured OAuth client and optional scopes.'),
+    argument('selection','Optional XCenterAccountSelection',selectInfo),
   ],'private val xcenterBrowser = BrowserSignIn(this)\n\n// From an activity coroutine after startup:\nval config = loadXCenterAsset(assets)\nval session = xcenterBrowser.signIn(config)\nif (session != null) saveProductSession(session)',undefined,'The wrapper runs the exchange on an IO dispatcher and returns null on cancellation.'),
 };
 native['flutter-browser-sign-in'] = {
-  dart:snippet('XCenterPublicConfig.loadAsset().identity().signIn({List<String> scopes = const []})',[
+  dart:snippet('XCenterPublicConfig.loadAsset().identity().signIn({List<String> scopes = const [], XCenterAccountSelection? selection})',[
     argument('asset','String','Root bundle path. Defaults to xid.json.'),
     ...publicConfigArgs.dart.slice(1),argument('signIn.scopes','List<String>','Additional scopes for this sign-in attempt.'),
+    argument('selection','Optional XCenterAccountSelection',selectInfo),
   ],"final config = await XCenterPublicConfig.loadAsset();\nfinal oauth = config.identity();\ntry {\n  final session = await oauth.signIn(scopes: ['offline_access']);\n  await saveProductSession(session);\n} finally {\n  oauth.close();\n}",undefined,'On Flutter web use begin and complete across the redirect, or use a confidential backend.'),
 };
 native['expo-oauth'] = {
@@ -562,7 +606,7 @@ const typescript: Partial<Record<string,LanguageExample>> = {
     argument('@xcenter-id/client','Package','Shared typed HTTP and OAuth APIs for JavaScript and TypeScript.'),
     argument('@authnjs/expo','Package','Expo system-browser OAuth and React Native account components.'),
     argument('@xcenter-id/server','Package','Node-only API with type declarations. Keep its secrets on the backend.'),
-  ],'npm pack ./packages/client ./packages/expo\n# In the Expo application, install both tarballs from the SDK checkout.\nnpm install /path/to/xcenter-id-client-0.7.0.tgz /path/to/authnjs-expo-0.9.0.tgz\nnpx expo install expo-auth-session expo-crypto expo-web-browser',
+  ],sdkInstall('expo'),
   'import {createUserClient} from "@authnjs/expo/client";'),
   'create-user-client':snippet('createUserClient(options: { clientId: string; getAccessToken: () => string | Promise<string>; fetch?: typeof fetch }): UserClient',[
     argument('clientId','string','Client ID assigned in Developer Apps.'),

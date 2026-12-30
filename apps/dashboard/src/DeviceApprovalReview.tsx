@@ -4,6 +4,8 @@ import {ActivityIndicator, Image, Linking, Pressable, Switch, Text, View} from '
 import {Ionicons} from '@expo/vector-icons';
 import Animated, {FadeIn, ReduceMotion} from 'react-native-reanimated';
 import {useDialog} from './dialog-model';
+import {GroupIcons} from './SignInGroups';
+import type {GroupIcon} from './sign-in-groups';
 import {accountHost} from './native-account';
 
 export type ReviewColors = {ink:string;accent:string;muted:string;soft:string;line:string};
@@ -13,6 +15,7 @@ export type DeviceReview = {
   developer?:string;host?:string;icon?:string;verified?:boolean;linked?:boolean;permissions?:Permission[];
   emailChoices?:{value:string;label:string}[]|null;emailRequired?:boolean;emailRules?:string[];sharedEmail?:string;blocked?:boolean;
   saveAccount?:boolean;unsecure?:boolean;unsecureConfirmation?:boolean;
+  signInGroup?:{enabled:boolean;name:string;apps:GroupIcon[]}|null;
   sources?:{name:string;icon?:string;linked:boolean;permissions:Permission[]}[];
 };
 export type DeviceDecision = {
@@ -64,6 +67,13 @@ export default function DeviceApprovalReview({review,colors,busy,error,decide}:{
       {!!review.developer&&<Text style={sub}>{review.developer}{review.host?' · '+review.host:''}</Text>}
       {!!review.description&&<Text style={sub}>{review.description}</Text>}
     </View>
+    {review.signInGroup&&<View style={card}>
+      <View style={{flexDirection:'row',gap:6,alignItems:'center'}}><Ionicons name="link-outline" size={18} color={colors.accent}/>
+        <Text style={{...label,flex:1}}>{accountMessage('sgPortal','Sign-in groups')} · {review.signInGroup.name}</Text></View>
+      {!!review.signInGroup.apps.length&&<><Text style={sub}>{accountMessage('sgOthers','Other apps in this group')}</Text>
+        <GroupIcons apps={review.signInGroup.apps} colors={colors}/></>}
+      <Text style={sub}>{review.signInGroup.enabled?accountMessage('sgInfo','Remember your account across apps in a group. You still approve each app separately.'):accountMessage('sgOff','Shared sign-in is off for this group. Each app still needs its own approval.')}</Text>
+    </View>}
     {account&&<Text style={sub}>{accountMessage('uiSaveDeviceHint',"Your X-Center ID will be saved on the device that started the request.")}</Text>}
     {review.unsecure&&<Text accessibilityRole="alert" style={label}>{accountMessage('uiUnverifiedDomainHint',"This app’s hosting domain has not been verified.")}</Text>}
     {review.permissions&&<View style={card}><Text accessibilityRole="header" style={label}>{accountMessage('permissions',"Permissions")}</Text>

@@ -1,6 +1,7 @@
 """Capture actual exported dashboard with isolated photo and account fixtures."""
 import subprocess
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -8,6 +9,7 @@ from playwright.sync_api import sync_playwright, expect
 
 
 assets=Path(sys.argv[1])
+version=sys.argv[3] if len(sys.argv)>3 else json.loads((Path(__file__).resolve().parents[1]/'package.json').read_text())['version']
 output=Path(sys.argv[2])
 output.mkdir(parents=True,exist_ok=True)
 folder='12345678-1234-1234-1234-123456789012'
@@ -65,10 +67,11 @@ def handle(route):
     file=assets/url.path.lstrip('/')
     return route.fulfill(path=file if file.is_file() else assets/'index.html')
 with sync_playwright() as p:
-    browser=p.chromium.launch(executable_path='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+    mac_chrome=Path('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome')
+    browser=p.chromium.launch(executable_path=os.environ.get('CHROME_BIN') or (str(mac_chrome) if mac_chrome.is_file() else None))
     for kind,width,height in [('desktop',1280,800),('mobile',390,844)]:
         context=browser.new_context(viewport={'width':width,'height':height},service_workers='block')
-        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease','1.9.0');")
+        context.add_init_script("localStorage.setItem('authnjs.dashboard.onboarding.v1','complete');localStorage.setItem('authnjs.dashboard.lastRelease',"+json.dumps(version)+");")
         context.route('**/*',handle)
         page=context.new_page()
         page.goto('https://id.example.test/files?folder='+folder)
@@ -106,8 +109,7 @@ with sync_playwright() as p:
         shares.clear()
         page.get_by_role('button',name='Share',exact=True).click()
         share=page.get_by_role('dialog',name='Share selected files')
-        share.get_by_role('combobox').select_option('friend-fixture')
-        share.get_by_role('button',name='Share',exact=True).click()
+        share.get_by_role('button',name='@friend',exact=True).click()
         expect(share).to_have_count(0)
         assert [grant['file'] for grant in shares]==[entry['id'] for entry in entries]
         for action in ['Move','Delete']:
@@ -117,8 +119,9 @@ with sync_playwright() as p:
             page.get_by_role('button',name=action,exact=True).click()
             if action=='Move':
                 picker=page.get_by_role('dialog',name='Move selected items')
-                picker.get_by_role('combobox').select_option('')
-                picker.get_by_role('button',name='Move',exact=True).click()
+                picker.get_by_role('button',name='Your files',exact=True).click()
+                expect(picker.locator('.xc-destination-current')).to_contain_text('Your files')
+                picker.get_by_role('button',name='Move here',exact=True).click()
             else:
                 page.get_by_role('button',name='Confirm',exact=True).click()
             expect(page.get_by_role('button',name='Select',exact=True)).to_be_visible()

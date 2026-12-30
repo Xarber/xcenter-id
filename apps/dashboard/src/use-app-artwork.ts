@@ -1,14 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {useEffect,useState} from 'react';
 import {loadPublicIcon} from './public-icon';
+import {artworkRequests,isPublicIcon} from './public-artwork';
+
+const resolveArtwork=artworkRequests(loadPublicIcon);
 
 export function useAppArtwork(icon?:string|null){
-  const [cached,setCached]=useState<{key:string;uri:string}>();
+  const [cached,setCached]=useState<{key:string;uri?:string}>();
   useEffect(()=>{
-    if(!icon||!/^\/public\/app-icons\/[0-9a-f-]{36}\?v=[0-9a-f]{16}$/.test(icon))return;
+    if(!isPublicIcon(icon))return;
     let active=true;
-    void loadPublicIcon(icon).then(uri=>{if(active&&uri)setCached({key:icon,uri});}).catch(()=>{});
+    void resolveArtwork(icon).then(uri=>{if(active)setCached({key:icon,uri});});
     return ()=>{active=false;};
   },[icon]);
-  return cached&&cached.key===icon?cached.uri:undefined;
+  // null means the lookup is pending. Avoid a second image request while
+  // the first one is loading. undefined lets the platform load it directly.
+  return cached&&cached.key===icon?cached.uri:isPublicIcon(icon)?null:undefined;
 }

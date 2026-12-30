@@ -28,7 +28,10 @@ export function openFileDigests(db,key,parent,mayPersist=()=>true) {
     }
     if(!isCurrent())return null;
     const digest=hash.digest();
-    if(!mayPersist())return digest.toString('hex');
+    return mayPersist()?store(row,digest,isCurrent):digest.toString('hex');
+  }
+
+  function store(row,digest,isCurrent) {
     const nonce=randomBytes(12);
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(context(row));
@@ -58,6 +61,14 @@ export function openFileDigests(db,key,parent,mayPersist=()=>true) {
 
   return {
     remove:id=>remove.run(id),peek,
+    // Called only for inline bytes read and authenticated inside the
+    // caller's short write transaction, after its disk budget check. Never
+    // suspend with that lock held. Streaming reads check again after yields.
+    inline(row,bytes){
+      if(!db.isTransaction||bytes.length!==row.size||bytes.length>1024*1024)
+        throw Error('Expected a bounded inline file transaction.');
+      return peek(row)??store(row,createHash('sha256').update(bytes).digest(),()=>false);
+    },
     async get(row,chunks,isCurrent){
       const cached=peek(row);
       if(cached)return cached;

@@ -104,7 +104,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.native_run }}
-          pattern: authnjs-*-${{ inputs.source_revision }}
+          pattern: xcenter-id-*-${{ inputs.source_revision }}
           path: ${{ runner.temp }}/native-inputs
 
       - name: Independently verify native artifacts and exports
@@ -180,6 +180,9 @@ jobs:
     needs: export-dashboard
     if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/testing'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
 
     environment: dashboard-signing
 
@@ -197,8 +200,16 @@ jobs:
           name: X-Center-ID-unsigned-dashboard-${{ github.sha }}
           path: ${{ runner.temp }}/xid-dashboard-export
 
+      - name: Order previews across both dispatch workflows
+        id: preview
+        if: github.ref == 'refs/heads/testing'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/desktop-preview-order.mjs >> "$GITHUB_OUTPUT"
+
       - name: Sign canonical dashboard
         env:
+          XID_PREVIEW_ORDER: ${{ steps.preview.outputs.order }}
           XID_SIGNING_KEY: ${{ secrets.AUTHNJS_DESKTOP_DASHBOARD_SIGNING_KEY }}
         run: |
           set -euo pipefail
@@ -223,8 +234,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {label: macOS Apple Silicon, runner: macos-26, args: '--mac dmg --arm64', artifact: mac-arm64}
-          - {label: macOS Intel, runner: macos-26, args: '--mac dmg --x64', artifact: mac-x64}
+          - {label: macOS Apple Silicon, runner: macos-26-intel, args: '--mac dmg --arm64', artifact: mac-arm64}
+          - {label: macOS Intel, runner: macos-26-intel, args: '--mac dmg --x64', artifact: mac-x64}
           - {label: Windows, runner: windows-latest, args: '--win nsis --x64', artifact: windows-x64}
           - {label: Linux, runner: ubuntu-24.04, args: '--linux AppImage deb --x64', artifact: linux-x64}
     defaults:
@@ -238,6 +249,7 @@ jobs:
           sparse-checkout: |
             apps/desktop
             apps/dashboard/public
+            apps/dashboard/modules/xid-file-drop/ios
             config
             scripts
       - uses: actions/setup-node@v4
@@ -260,6 +272,7 @@ jobs:
           clang -arch "$arch" -fobjc-arc -framework Foundation -framework NetFS macos/mount.m -o macos/xid-mount
           clang -arch "$arch" -fobjc-arc -framework AppKit macos/icon.m -o macos/xid-icon
           clang -arch "$arch" -fobjc-arc -framework AppKit -framework AVKit -framework AVFoundation -framework CoreMedia macos/airplay.m -o macos/xid-airplay
+          bash macos/compile-summary.sh "$arch"
           bash macos/file-provider/compile.sh "$RUNNER_TEMP/xid-file-provider-$arch" "$arch"
       - uses: actions/download-artifact@v4
         with:
@@ -308,6 +321,10 @@ jobs:
           if [[ "$RUNNER_OS" == macOS ]]; then
             bundles=(mac*/*.app)
             test "${#bundles[@]}" -eq 1
+            arch=arm64
+            if [[ "${{ matrix.artifact }}" == mac-x64 ]]; then arch=x86_64; fi
+            executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${bundles[0]}/Contents/Info.plist")
+            xcrun lipo -verify_arch "$arch" "${bundles[0]}/Contents/MacOS/$executable"
             codesign --verify --deep --strict "${bundles[0]}"
           fi
           if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi

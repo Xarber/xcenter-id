@@ -140,7 +140,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
   }
   function insert(owner,entry){
     try{add.run(entry.id,owner,...credentialValues(entry));}
-    catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');throw error;}
+    catch(error){if(error.code?.startsWith('SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');throw error;}
   }
   function clearFolderSessions(folder){
     cancelChecks(null,folder);
@@ -176,7 +176,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
       db.exec('COMMIT');
     }catch(error){
       db.exec('ROLLBACK');
-      if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');
+      if(error.code?.startsWith('SQLITE_CONSTRAINT'))throw problem(409,'This folder passkey is already registered.');
       throw error;
     }
     clearFolderSessions(folder);
@@ -256,7 +256,7 @@ export function openSecureFolders({db,key,origin,accounts,protectContents,now=Da
           if(action==='hide'&&(phrase.length<8||phrase.length>160))throw problem(422,'Use a passphrase with 8–160 characters.');
           const hiddenKey=action==='hide'?keyed('secure-folder-hidden',owner,phrase):null;
           try{db.prepare('UPDATE secure_folders SET hidden_key=? WHERE owner=? AND folder=?').run(hiddenKey,owner,folder);}
-          catch(error){if(error.code?.startsWith('ERR_SQLITE_CONSTRAINT'))throw problem(409,'Choose a different passphrase.');throw error;}
+          catch(error){if(error.code?.startsWith('SQLITE_CONSTRAINT'))throw problem(409,'Choose a different passphrase.');throw error;}
         }
         clearFolderSessions(folder);
         if(action==='hide'||action==='pin'&&lock.hidden_key)reveal(session,folder);

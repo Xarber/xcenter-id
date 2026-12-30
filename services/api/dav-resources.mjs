@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Clients choose DAV filenames. Keep them out of the database search keys,
 // while preserving wire paths, validators, body AAD and initial sync ordering.
-import {createCipheriv,createDecipheriv,createHmac,hkdfSync,randomBytes} from 'node:crypto';
+import {createCipheriv,createDecipheriv,createHash,createHmac,hkdfSync,randomBytes} from 'node:crypto';
 
 export const hostedDavKey=key=>Buffer.from(hkdfSync('sha256',key,'','xcenter.hosted-dav.v1',32));
+const protectedTag='!dav-validator-v1:';
+const legacyTag=body=>'"'+createHash('sha256').update(body).digest('hex')+'"';
 
 function codec(key){
   const lookup=Buffer.from(hkdfSync('sha256',key,'','xcenter.hosted-dav.names.index.v1',32));
   const secret=Buffer.from(hkdfSync('sha256',key,'','xcenter.hosted-dav.names.label.v1',32));
+  const validator=Buffer.from(hkdfSync('sha256',key,'','xcenter.hosted-dav.validator.v1',32));
   const aad=(owner,kind,name)=>Buffer.from(JSON.stringify([owner,kind,name]));
   const token=(owner,kind,name)=>'!'+createHmac('sha256',lookup).update(aad(owner,kind,name)).digest('base64url');
   function encrypt(owner,kind,name,body,cipherKey=key){
@@ -36,7 +39,24 @@ function codec(key){
     delete row.resource_label;
     return row;
   }
-  return {token,encrypt,decrypt,seal,open};
+  // Only historical, content-derived validators need this representation.
+  // Preserve the exact quoted value used by a client's pending If-Match.
+  function sealTag({owner,kind,name,tag}){
+    return protectedTag+encrypt(owner,kind,name,tag,validator).toString('base64url');
+  }
+  function openTag(row){
+    if(row.tag?.startsWith(protectedTag)){
+      const packed=row.tag.slice(protectedTag.length);
+      const encrypted=Buffer.from(packed,'base64url');
+      // 12-byte IV, 16-byte authentication tag, 64 hex digits and two quotes.
+      if(encrypted.length!==12+16+66||encrypted.toString('base64url')!==packed)throw Error('Invalid DAV validator.');
+      const tag=decrypt({owner:row.owner,kind:row.kind,name:row.name,encrypted},validator);
+      if(!/^"[0-9a-f]{64}"$/.test(tag))throw Error('Invalid DAV validator.');
+      row.tag=tag;
+    }
+    return row;
+  }
+  return {token,encrypt,decrypt,seal,open,sealTag,openTag};
 }
 
 const sealedStore=db=>db.prepare("SELECT 1 FROM pragma_table_info('hosted_dav_objects') WHERE name='resource_label'").get();
@@ -51,7 +71,7 @@ export function davResources(db,key){
     ) STRICT;
     CREATE INDEX IF NOT EXISTS dav_owner_usage ON hosted_dav_objects(owner,size);`);
   const sealed=!!sealedStore(db);
-  const {token,encrypt,decrypt,seal,open}=codec(key);
+  const {token,encrypt,decrypt,seal,open,openTag}=codec(key);
   const fields='owner,kind,name,tag,size,modified'+(sealed?',resource_label':'');
   function single(columns){
     const select=db.prepare('SELECT '+columns+' FROM hosted_dav_objects WHERE owner=? AND kind=? AND name=?');
@@ -63,7 +83,7 @@ export function davResources(db,key){
       // owner, collection and name. The payload opens only with that AAD.
       row.name=name;
       delete row.resource_label;
-      return row;
+      return openTag(row);
     }};
   }
   const item=single('*'),metadata=single(fields);
@@ -83,14 +103,14 @@ export function davResources(db,key){
         cached.label.equals(row.resource_label)){
       row.name=cached.name;
       delete row.resource_label;
-      return row;
+      return openTag(row);
     }
     const label=Buffer.from(row.resource_label);
     open(row);
     if(labels.size>=4096)labels.delete(labels.keys().next().value);
     expiry??=setTimeout(clear,30_000).unref();
     labels.set(id,{owner:row.owner,kind:row.kind,name:row.name,until:now+30_000,label});
-    return row;
+    return openTag(row);
   }
   const page=db.prepare('SELECT '+fields+' FROM hosted_dav_objects WHERE owner=? AND kind=? AND name>? ORDER BY name');
   const scan=sealed
@@ -152,9 +172,14 @@ export function davResources(db,key){
 // Only run against the unpublished copy made by stage-account-metadata.
 // The caller owns the transaction, source validation, vacuum and integrity checks.
 export function stageDavNames(db,key){
+  return stageDavResources(db,key).names;
+}
+
+export function stageDavResources(db,key,{sealTags=false}={}){
   if(!db.isTransaction)throw Error('DAV staging requires a transaction.');
-  if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='hosted_dav_objects'").get())return 0;
-  const {seal,open,decrypt}=codec(key);
+  const counts={names:0,tags:0};
+  if(!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='hosted_dav_objects'").get())return counts;
+  const {seal,open,decrypt,sealTag,openTag}=codec(key);
   const sealed=!!sealedStore(db);
   if(!sealed)db.exec('ALTER TABLE hosted_dav_objects ADD COLUMN resource_label BLOB');
   // Page by unchanged rowid. No live cursor spans the indexed updates.
@@ -169,19 +194,29 @@ export function stageDavNames(db,key){
     }
   }
   const save=db.prepare('UPDATE hosted_dav_objects SET name=?,resource_label=? WHERE rowid=?');
+  const writeTag=db.prepare('UPDATE hosted_dav_objects SET tag=? WHERE rowid=?');
   const read=db.prepare('SELECT * FROM hosted_dav_objects WHERE rowid=?');
-  let changed=0;
   for(const id of sourceIds()){
     const row=read.get(id.rowid);
     if(sealed)open(row);
     const original=decrypt(row);
     if(Buffer.byteLength(original)!==row.size)throw Error('Inconsistent DAV resource length.');
-    if(sealed)continue;
+    const wrapped=row.tag.startsWith(protectedTag);
+    if(wrapped&&openTag(row).tag!==legacyTag(original))throw Error('Inconsistent DAV validator.');
+    const upgrade=sealTags&&!wrapped&&row.tag===legacyTag(original);
+    if(sealed&&!upgrade)continue;
     const {owner,kind,name}=row;
-    save.run(...seal(owner,kind,name),id.rowid);
-    const check=open(read.get(id.rowid));
-    if(check.name!==name||decrypt(check)!==original)throw Error('DAV staging verification failed.');
-    changed++;
+    if(!sealed){
+      save.run(...seal(owner,kind,name),id.rowid);
+      counts.names++;
+    }
+    if(upgrade){
+      writeTag.run(sealTag(row),id.rowid);
+      counts.tags++;
+    }
+    const check=openTag(open(read.get(id.rowid)));
+    if(check.name!==name||check.tag!==row.tag||check.modified!==row.modified||
+        decrypt(check)!==original)throw Error('DAV staging verification failed.');
   }
-  return changed;
+  return counts;
 }

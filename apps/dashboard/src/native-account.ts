@@ -1,5 +1,5 @@
 import {identityOrigin} from './service-domains.ts';
-import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -10,7 +10,11 @@ export function setNativeOfflineSession(session:typeof accountCache,offline=fals
   offlineMode=offline;
 }
 export function nativeOffline(){return offlineMode;}
+export function currentNativeSession(token:string){
+  return accountCache?.token===token&&accountCache.expires>Date.now();
+}
 import {
+  canceledNativeSession,
   nativeCallbackURL,
   parseNativeCallback,
   publicCallbackScheme,
@@ -32,11 +36,22 @@ export class AccountRequestError extends Error {
 const messages=messageCacheQueue();
 const portraits=messageCacheQueue();
 const directory=directoryCache();
+export function previewNativeDashboardRead(token:string,path:string,paint:(data:unknown)=>void){
+  const session=accountCache;
+  let active=true;
+  if(!offlineMode&&session?.token===token&&session.expires>Date.now()&&canCacheDashboardRead(path)){
+    void import('./native-offline-music').then(async cache=>{
+      const saved=await cache.readNativeDashboardRead(session.owner,token,path);
+      if(active&&session===accountCache&&session.expires>Date.now()&&saved!=null)paint(saved);
+    }).catch(()=>{});
+  }
+  return ()=>{active=false;};
+}
+
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
   const directorySave=directory(path,method);
-  const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
+  const cacheRead=cacheDashboardResponse(path,method);
   const scoped=accountCache?.token===token?accountCache:undefined;
   if(offlineMode&&!onlineOnly){
     if(method!=='GET')throw new Error(requiresConnection());
@@ -69,6 +84,11 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
       ...(data?{'Content-Type':'application/json'}:{}),
     },
     ...(data?{body:JSON.stringify(data)}:{}),
+  }).catch((failure:unknown)=>{
+    // URLSession can reject with a plain Error while Wi-Fi remains connected.
+    // Only classify failures of fetch itself. Never downgrade an HTTP denial.
+    if(signal?.aborted||failure instanceof TypeError)throw failure;
+    throw new TypeError(failure instanceof Error?failure.message:requiresConnection());
   });
   const result=await response.json().catch(()=>null);
   const removed=deletedMessageViews(path,method,data,response.status);
@@ -106,29 +126,37 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
 }
 
 const randomSecret=()=>btoa(String.fromCharCode(...Crypto.getRandomBytes(32))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+export async function nativeSignInProof(){
+  const verifier=randomSecret();
+  const base64=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,verifier,{encoding:Crypto.CryptoEncoding.BASE64});
+  const challenge=base64.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+  return {verifier,challenge};
+}
 export async function nativePasskeySession(
   signUp=false,
   adding=false,
-  qr=false,
   username?:string,
   callbackScheme:NativeCallbackScheme=defaultCallbackScheme
 ) {
   const returnTo=nativeCallbackURL('session',callbackScheme);
-  const verifier=randomSecret();
+  const {verifier,challenge}=await nativeSignInProof();
   const state=randomSecret();
-  const base64=await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256,verifier,{encoding:Crypto.CryptoEncoding.BASE64});
-  const challenge=base64.replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
   const params=new URLSearchParams({challenge,state});
 
   // Omit the new parameter for legacy compatibility.
   if(callbackScheme===publicCallbackScheme)
     params.set('callback_scheme',callbackScheme);
   const next='/native-session?'+params;
-  const result=await openAuthSessionAsync(accountHost+(signUp?'/signup':'/signin')+'?continue='+encodeURIComponent(next)+(adding||qr||username?'&addAccount=1':'')+(qr?'&qr=1':'')+(username?'&username='+encodeURIComponent(username):''),returnTo);
+  const query=new URLSearchParams({continue:next});
+  if(adding||username||signUp)query.set('addAccount','1');
+  if(!signUp)query.set('passkey','1');
+  if(username)query.set('username',username);
+  const result=await openAuthSessionAsync(accountHost+(signUp?'/signup':'/signin')+'?'+query,returnTo);
   if(result.type!=='success')return null;
   const callback=parseNativeCallback(
     result.url,'session',callbackScheme
   );
+  if(canceledNativeSession(callback,state))return null;
   const code=callback?.searchParams.get('code');
 
   if(!callback||

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Only the read-only, public dashboard export belongs here. Account endpoints,
-// update feeds and the mutable shell do not enter the compression cache.
+// update feeds and revision probes never enter the compression cache.
 import {createHash} from 'node:crypto';
-import {readFileSync,readdirSync,lstatSync,realpathSync,statSync} from 'node:fs';
+import {readFileSync,readdirSync,lstatSync,realpathSync} from 'node:fs';
 import {open,realpath,lstat} from 'node:fs/promises';
 import {extname,join,resolve} from 'node:path';
 import {pipeline} from 'node:stream/promises';
@@ -18,7 +18,16 @@ const types=new Map(Object.entries({
 }));
 const immutable='public, max-age=31536000, immutable';
 const asset=/^(?:assets|_expo)\//;
-const compressible=/\.(?:m?js|css|svg|wasm)$/i;
+const compressible=/\.(?:m?js|css|svg|wasm|html|webmanifest)$/i;
+
+// These public shell resources revalidate on every request. Never discover
+// files in the top-level deployment directory or preload revision.txt.
+const shell=['index.html','offline.html','manifest.webmanifest','service-worker.js',
+  'authnjs-icon.svg','authnjs-192.png','authnjs-512.png'];
+function sameFile(a,b){
+  return b.isFile()&&a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&
+    a.ctimeNs===b.ctimeNs&&a.mtimeNs===b.mtimeNs;
+}
 
 function encoding(header,versions){
   if(!header)return 'identity';
@@ -52,6 +61,32 @@ function variant(body){
 function prepare(root,budget){
   const files=new Map();
   let remaining=budget,entries=4096,input=budget;
+  function preload(name,revalidate=false){
+    const full=join(root,name);
+    try{
+      const info=lstatSync(full,{bigint:true});
+      if(!info.isFile())return;
+      const size=Number(info.size);
+      if(size>Math.min(input,remaining,revalidate?256*1024:16*1024**2))return;
+      input-=size;
+      const body=readFileSync(full);
+      if(body.length!==size||!sameFile(info,lstatSync(full,{bigint:true})))return;
+      const versions=new Map([['identity',variant(body)]]);
+      remaining-=size;
+      if(size>=1024&&compressible.test(name)){
+        for(const [coding,compress] of [
+          ['gzip',()=>gzipSync(body,{level:6})],
+          ['br',()=>brotliCompressSync(body,{params:{[constants.BROTLI_PARAM_QUALITY]:5}})]
+        ]){
+          const encoded=compress();
+          if(encoded.length>=size||encoded.length>remaining)continue;
+          versions.set(coding,variant(encoded));
+          remaining-=encoded.length;
+        }
+      }
+      files.set(name,{versions,check:revalidate?info:null});
+    }catch{ /* Unavailable or unreadable files follow the ordinary disk path. */ }
+  }
   function collect(dir,depth){
     if(depth>32||remaining<=0||input<=0||entries<=0)return;
     const path=join(root,dir);
@@ -66,30 +101,10 @@ function prepare(root,budget){
       const name=dir+'/'+entry.name;
       if(entry.isDirectory())collect(name,depth+1);
       if(!entry.isFile())continue;
-      const full=join(root,name);
-      try{
-        const {size}=statSync(full);
-        if(size>Math.min(input,remaining,16*1024**2))continue;
-        input-=size;
-        const body=readFileSync(full);
-        if(body.length!==size)continue;
-        const versions=new Map([['identity',variant(body)]]);
-        remaining-=size;
-        if(size>=1024&&compressible.test(name)){
-          for(const [coding,compress] of [
-            ['gzip',()=>gzipSync(body,{level:6})],
-            ['br',()=>brotliCompressSync(body,{params:{[constants.BROTLI_PARAM_QUALITY]:5}})]
-          ]){
-            const encoded=compress();
-            if(encoded.length>=size||encoded.length>remaining)continue;
-            versions.set(coding,variant(encoded));
-            remaining-=encoded.length;
-          }
-        }
-        files.set(name,versions);
-      }catch{ /* Unavailable or unreadable files follow the ordinary disk path. */ }
+      preload(name);
     }
   }
+  for(const name of shell)preload(name,true);
   collect('_expo',0);
   collect('assets',0);
   return files;
@@ -117,7 +132,7 @@ export function createDashboardAssets(directory,{budget=32*1024**2}={}){
   let root=resolve(directory);
   try{root=realpathSync(root);}catch{ /* An API-only deployment can omit the dashboard. */ }
   const files=prepare(root,budget);
-  return (req,res,path)=>{
+  return async(req,res,path)=>{
     const relative = /^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(path) || webPages.has(path)||/^\/docs\/sdk(?:\/[a-z0-9-]{1,60})?$/.test(path)||/^\/changelog\/(?:authnjs-)?\d+\.\d+\.\d+$/.test(path)||/^\/developer\/storage\/[0-9a-f-]{36}$/.test(path)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(path)||
       /^\/(?:mail\/[0-9a-f-]{36}|admin\/users\/[a-z0-9._-]{3,24})$/.test(path) ? 'index.html' : path.slice(1);
     const valid = /^(?:index\.html|offline\.html|revision\.txt|manifest\.webmanifest|service-worker\.js|authnjs-[\w-]+\.(?:svg|png)|(?:_expo|assets)\/[\w@./-]+)$/.test(relative);
@@ -131,8 +146,17 @@ export function createDashboardAssets(directory,{budget=32*1024**2}={}){
       'Cache-Control':asset.test(relative)?immutable:'no-cache',
       'X-Content-Type-Options':'nosniff'
     };
-    const versions=files.get(relative);
-    if(!versions)return void streamFile(root,relative,req,res,headers);
+    const entry=files.get(relative);
+    if(!entry)return streamFile(root,relative,req,res,headers);
+    const {versions,check}=entry;
+    if(check){
+      const current=await lstat(join(root,relative),{bigint:true}).catch(()=>null);
+      if(res.destroyed||res.writableEnded)return;
+      if(!current||!current.isFile())return res.writeHead(404).end();
+      // Even if a deployment is replaced in place, an old tag must never
+      // return 304 for the new body. Use the uncached path until restart.
+      if(!sameFile(check,current))return streamFile(root,relative,req,res,headers);
+    }
     const coding=encoding(req.headers['accept-encoding'],versions);
     if(!coding)return res.writeHead(406,{'Vary':'Accept-Encoding'}).end();
     const {body,etag}=versions.get(coding);

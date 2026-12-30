@@ -48,6 +48,10 @@ A second browser run used an app-requested restore and opened the details at the
 
 A third pass added 128 known problem messages in six languages, including errors from file transfers, account security and mail. The dashboard resolves exact text at 155 display sites. It builds the lookup only when a translated error is needed. This keeps error objects, response status and recovery logic intact. Unknown messages and user content are preserved. In Chrome, a synthetic failed backup request returned HTTP 409 with a known error, which appeared in the selected language across all six cases. The dashboard passed type checking and all 191 tests, including untranslated text preservation. These checks cover known messages and the supported static patterns, not every possible sentence returned by a service.
 
+## 29 December
+
+The audit now includes the shared Expo account entry file outside the dashboard. The entry uses the dashboard catalog for heading, buttons, form labels, request expiry, support and sign-in feedback. Known server messages include remaining code attempts and unavailable methods. Unknown text is preserved verbatim. See [the simulator checks](queue-2026-12-29.md#sign-in--authn-346-376-and-384) for keyboard and language coverage.
+
 ## Limits
 
 This scan does not prove complete localization. Runtime strings assembled from variables, labels in arrays, translated release bodies, device prompts and free-form API errors need separate checks. Test long translated labels, voice output and truncation on installed clients before marking the native screens verified.

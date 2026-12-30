@@ -473,9 +473,7 @@ Check both browser states after deploying. In an empty profile, load the public 
 
 ### Backup when the system disk is full
 
-The scheduled backup normally uses the read-only container and mounted state. Below 128 MiB of free space on the runtime disk the same service uses the installed SQLite CLI online backup API directly on the data volume. It runs under the runtime UID without extra groups, capabilities, credentials or user startup scripts. Each source opens read-only, with a bounded wait. Both paths check the production revision, mount, inventory and minimum data space. A second read-only process checks every copied database before the receipt and atomic rename. Failure leaves an unpublished pending directory. Never use a filesystem copy of an active WAL database.
-
-An emergency backup does not restore capacity for a new service. Check system and data disks separately, confirm the timer's latest successful receipt, and ensure the runtime can create a container before staging. Retain the previous backup helper for rollback. The timer must use the installed helper after reboot. This path does not replace independent off-host recovery.
+The [mandatory application encryption](ENCRYPTED_STORAGE.md) path requires the deployment's driver and key. The scheduled job refuses to start below 128 MiB of runtime free space. Restore operating headroom separately from the 2 GiB data reserve. Retry the job and verify its receipt. A host SQLite CLI cannot make a readable snapshot of this format.
 
 ### Account request sources
 
@@ -491,7 +489,7 @@ These checks do not authenticate, request personal records or prove a device enr
 
 ### Immutable web assets
 
-Deploy each signed web tree read-only with its own API process. `services/api/dashboard-assets.mjs` walks only the public `_expo` and `assets` directories at startup. The cache holds at most 32 MiB of file and encoded bytes, with a 16 MiB per-file limit and bounded traversal. Larger or unindexed objects stream from the export. Scripts, styles, SVG and WebAssembly from 1 KiB can be precompressed with gzip and Brotli. Each encoding has its own validator and uses `Vary: Accept-Encoding`. The shell, manifest, service worker and revision continue to revalidate. Roll out a changed export with a fresh process. Do not edit its files in place.
+Deploy each signed web tree read-only with its own API process. `services/api/dashboard-assets.mjs` walks only the public `_expo` and `assets` directories at startup. It also checks an exact list of seven public shell, worker, manifest and icon filenames at the root, each capped at 256 KiB. The cache holds at most 32 MiB of file and encoded bytes, with a 16 MiB per-file limit and bounded traversal. Larger or unindexed objects stream from the export. Scripts, HTML, styles, SVG, web manifests and WebAssembly from 1 KiB can be precompressed with gzip and Brotli. Each encoding has its own validator and uses `Vary: Accept-Encoding`. Shell responses retain `no-cache`. Before honoring a validator the server rechecks the file type, device, inode, length and nanosecond modification and change times. A replaced file falls back to streaming. Revision probes always read the live file. Roll out a changed export with a fresh process. Do not edit its files in place.
 
 Keep the proxy’s public-only gzip fallback for uncached assets. At staging compare the identity, gzip and Brotli bodies with the canonical file after decompression. Check the browser can restart offline. Never enable compression on a proxy location handling private account responses.
 

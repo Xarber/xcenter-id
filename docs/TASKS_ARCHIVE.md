@@ -9953,3 +9953,248 @@ Prepare a paired web, desktop, native and OTA update for day-view reminders, dis
 ### 26 December · AUTHN-368 · Superseded build 69
 
 [Build 69](https://github.com/Xarber/xcenter-id/actions/runs/51932716220) failed before the iPhone installer. [Cause and recovery](reports/queue-2026-12-25.md#installer-recovery--authn-368--26-december) record the isolated rehearsal, rejected candidate, clean-checkout fix `f77232f` and replacement build 70 preparation. Keep the 1.14.0 deployment until the full replacement is verified.
+
+### 26 December · AUTHN-368 and AUTHN-369 · Build 70 handoff
+
+The user requested saving work and starting builds before pausing. [PR 24](https://github.com/Xarber/xcenter-id/pull/24) merged at `3f95552` and triggered [build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527). The day view places Reminders above Events. The [handoff](reports/queue-2026-12-25.md#build-70-handoff-and-webkit-storage) records the remaining release and WebKit work. No live switch from 1.14.0.
+
+### 26 December · AUTHN-370 and AUTHN-371 · App authorization transitions
+
+Queued in request order at normal priority for the next implementation run. No implementation or runtime verification yet.
+
+- **AUTHN-370.** The user sees Home briefly before app authorization. Check the initial route and session restoration with a delayed response. Prefer a skeleton matching the consent screen from the first frame, with a dimmed loading indicator as fallback. Cover linking, returning sign-in and additional permissions.
+- **AUTHN-371.** Cancel currently leaves the user on a canceled screen. Return automatically to the initiating app and deliver cancellation exactly once. Preserve the request state and use only a validated callback or the original session’s completion channel. If automatic return fails, offer “Authorization canceled” with “Return to app” when safe. Verify the app leaves its waiting state without issuing credentials or changing existing grants. Cover browser and native flows, including requests without a callback.
+
+### 26 December · AUTHN-370 and AUTHN-371 · Testing results
+
+X-Center ID `2547e3e` and SDK `a3ad905` implement the consent loading state and automatic return on cancellation. [Scope and verification](reports/authorization-return-2026-12-26.md). The user confirmed that School Manager returns correctly. No School Manager changes. These commits are separate from build 70. Its first Simulator job could not acquire a hosted runner, so only the failed part of [the release workflow](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) was retried. The public revision remained `f58f83c`.
+
+### 27 December · AUTHN-372 · Further optimization for large traffic
+
+Continue AUTHN-366 on testing. Exercise large active accounts in addition to the existing global index cases, measure latency under concurrent work across accounts and optimize the bottlenecks. Use temporary, local-only fixtures and existing tools. Keep SDKs, simulators and local application builds off the internal disk. This batch covers service performance. The previous release candidate is tracked independently as AUTHN-368.
+
+### 27 December · AUTHN-368 · Build 70 in production
+
+[Build 70](https://github.com/Xarber/xcenter-id/actions/runs/51934296527/attempts/2) and the [installer preflight](https://github.com/Xarber/xcenter-id/actions/runs/52038959729/attempts/2) passed after the preflight download timeout. Verified the nine installer artifacts, signed export from attempt 1, matching producer attempts, matrix digest `d86df94dc812905db5e85000305d71e9f3fd5d7a07aac37eebb1fa6627bb927b` and four signed runtime targets. Rehearsed against seven hash-checked online database backups with network disabled. The initial local probe lacked the forwarded hostname and correctly received a DAV 404. With the actual proxy headers the candidate passed quota, issuer, worker, revision and protected route checks. The old server then opened those same copies. Both SQLite integrity and foreign-key checks passed and the backup was unchanged.
+
+Switched to `3f95552ff0b3407e93fbe62159bd3be071effc01` on 27 December around 02:22 UTC using a second fresh backup and the guarded cutover. Public revision, OIDC issuer and S256 support, calendar and contacts discovery (308) and unauthenticated DAV and Files (401) passed. Published and verified desktop manifest `457a7a8f31dae6dbe2e9df7e05b533834fe95b5637fb8753beb242f216c1138e`, sequence 100009001, 56 assets and four mobile feeds including their assets. Kept `f58f83c` available for rollback, stopped `04d22ec` after confirming no proxy referenced it and preserved the separate sample service. This does not establish physical-device installation, a new public installer release or independent review of protected storage.
+
+### 27 December · AUTHN-373 · Testing handoff
+
+The user requested testing builds with matching deployment when weekly usage reaches 70% remaining, then an immediate pause. SDK downloads and any local builds must stay entirely on the external SSD. Remote builds remain preferred. No promotion or new publication channel requested.
+
+## 27 December · AUTHN-372 · concurrent reads and writes
+
+[Capacity report](reports/capacity-2026-12-27.md). Measured active accounts and cold bursts in `a4d59d4` and `75df188`. Files `ac2c8a1`, `77e7fe8`, `add07e8`, mail `1fca06e`, update delivery `909a054` and `9e72c3e`, dashboard `712ed44`, service writes `48ae908`. All 33 budgeted scenarios passed on synthetic fixtures. Separate WebKit download work AUTHN-369 in `7d6aaac` leaves a real key-store check open.
+
+## 27 December · AUTHN-373 · build 71 handoff
+
+The 1.15.1 candidate includes the consent loading and cancellation fixes and high-traffic work. [Readiness](reports/capacity-2026-12-27.md#build-71-readiness). Use the same testing SHA for desktop and native previews and the signed web and API candidate. Keep 1.15.0 rollback. Inspect installer results only on the next authorized run.
+
+## 27 December · AUTHN-373 · production web and API
+
+Testing revision `da9553114bb3b6ce3688f6ebd8ceeb66f713c5a8`, 1.15.1 build 71. [Desktop preview 52047158583](https://github.com/Xarber/xcenter-id/actions/runs/52047158583) supplied the signature-verified web export, sequence 39001, digest `be3507fd289d4f88d2de73483de27bd2b66def3bf60ab64fa307f5e57af32ad0`. [Native preview 52047337035](https://github.com/Xarber/xcenter-id/actions/runs/52047337035) was accepted for the same SHA. Both branch and SHA were checked against GitHub. Installer and device results remain pending. No installer publication or stable feed update requested.
+
+The appliance preflight passed. The candidate API and the previous API opened the same seven isolated database copies. SQLite integrity, foreign keys, storage totals, sharing and folder membership passed. The guarded switch took another backup and switched from `3f95552` to `da95531`. Public revision and issuer, DAV discovery and protected endpoints passed. The public home page matched the signed HTML, gzip was enabled and conditional revalidation returned HTTP 304. The signed export passed all five synthetic Chrome authorization checks. No early startup error markers or restarts were observed. Stopped the older `f58f83c` production rollback after verifying routing. The separate sample service was left alone.
+
+Pause after this handoff. No further installer monitoring until the user asks. Keep the existing 1.15.0 fallback and review free space before future releases.
+
+## 27 December · AUTHN-373 follow-up and AUTHN-374 · directory performance and design
+
+At resumption, GitHub listed successful iOS device and Simulator, APK, AAB, macOS arm64 and x64, Windows and Linux jobs with artifacts on the above two runs. Public revision was still `da95531`. No physical-device install is inferred.
+
+AUTHN-374 continues capacity optimization and adds a design review of high-traffic views. Use synthetic data, compare resource demand, preserve offline use and account isolation, and verify responsive layouts and interaction. Keep local build work on the external SSD only. Pair testing builds with a matching staged web and API deployment. Stop at the user's revised 35% weekly remaining threshold.
+
+### 27 December · AUTHN-374 · Traffic and interface refinement
+
+Continued from AUTHN-373. Contact photos `d4b1e8a`, directory and calendar `c3e9d6d`, navigation `9ffcd8f`, thumbnail work `fdc29d8`, offline storage `d3081c6`, web libraries `ffbbc9b`, performance limits `6f9a6b5` and native loading `1e33f12`. [Measurements, review and platform limits](reports/traffic-2026-12-27.md). Implementation and independent testing are complete for the testing build. Next verify the signed export, deploy its matching API with rollback and start the mobile and desktop testing matrix. Device checks require the resulting artifacts. No stable promotion or OTA publication.
+
+### 27 December · AUTHN-374 · Production cutover and testing build dispatch
+
+1.15.2 build 72 at `9934995` is live on the web and API. Verified the signed export (sequence 40001), the fresh seven-database backup, restore copies with both API versions, route protection, issuer, public revision, cache revalidation and the served JavaScript, CSS, HTML and service worker. Previous `da95531` is running as rollback. Stopped the retired `3f95552` rollback after confirming no routes pointed to it. Testing branch only. [Measurements and verification gaps](reports/traffic-2026-12-27.md).
+
+[Desktop 52097000088](https://github.com/Xarber/xcenter-id/actions/runs/52097000088) produced the signed dashboard. Linux and Windows passed. Both macOS jobs were queued. [Native 52097036198](https://github.com/Xarber/xcenter-id/actions/runs/52097036198) started Android APK and AAB with both iOS jobs queued. Check final job and artifact results next time, then perform device checks. No stable release or OTA was published.
+
+### 27 December · Earlier user testing and summary coverage · AUTHN-348 / 353
+
+The user confirmed basic offline use, library viewers, tracked items, authentication, mail and the display of changelog summaries. These checks predate the report. No platform or exact version was given, so they do not establish build 72 acceptance or the more specific device checks.
+
+The user reported significant omissions when skipping updates. At deployed revision `9934995`, `releaseHighlight` chooses the same prewritten sentence for every multi-release range ending in 1.15.2. The browser may use a cached result or its local model, and supported iPhones may use Foundation Models. Android uses the fallback. The interface does not reliably distinguish these outcomes. Reopened summary coverage under AUTHN-348 / 353. Compare ranges with different older features and test model absence, failure and cache reuse on resumption. No change to the development pause.
+
+### Local AI changelog summaries
+
+27 December 2026 · AUTHN-348 / 353 · Queued by user. Supersedes the plan to derive a non-AI fallback. Applies to both What’s New and manual Summarize on web, desktop, iOS and Android.
+
+- Generate natural, concise prose locally from the complete user-facing changelog after the last version the user acknowledged through the current version. Include features and fixes from every intervening release. Allow enough space for longer gaps. Keep the underlying authored release notes available separately.
+- Remove prewritten summaries, templates and title concatenation. Never send notes to a remote model. While generating, show progress without blocking the app. If local generation is unavailable or fails, explain that and offer the full notes and retry. Never present an old preset as a model result.
+- Prefer system models where available. Use a lightweight local option elsewhere, process long ranges in bounded batches and release model resources when finished. Slower generation is acceptable. Avoid large model downloads and persistent memory pressure.
+- Verify automatic and manual summaries on each platform using single and multiple skipped versions with distinct early, middle and recent changes. Check coverage, natural wording, missing-model behavior and peak memory. Invalidate old preset caches and only reuse locally generated output matching the exact release range, notes and language.
+
+### 28 December · AUTHN-375 · Resume queue, capacity, UI and installer verification
+
+Continue all unblocked work, optimize under load and refine interactions across platforms. User requested a checkpoint when 60% weekly remains after reset. Work on testing. Prioritize a verified installer regression, then matched cold and indexed dashboard traffic, local summaries, offline and accessible interface checks. Preserve separate requirements for physical devices, external services and independent review.
+
+Build 72 at `9934995` produced APK, AAB, iOS Simulator, Windows and Linux artifacts. The Intel Mac and iPhone jobs were cancelled with no available job logs. Apple Silicon failed a metadata PUT with status 503 after four body writes. The Finder regression fixture reproduced an early acknowledgment by delaying all four closes. The fix waits to reply until the corresponding receiver and reservation are released outside the serialized queue. All 45 focused checks and 436 desktop checks passed on macOS arm64 with Node 24.14.0. The previously failing test also passed ten consecutive standalone runs. These are local protocol checks. The corrected Mac installer still needs a new build.
+
+### 28 December · AUTHN-369 / 346 / 375 · Temporary WebKit storage
+
+The mounted dashboard passed the same isolated flow in Chrome and macOS WebKit with both a temporary and a disposable persistent store. It saved and reopened three photos offline, switched slides, kept the route on reconnect, visited all sidebar sections twice and replayed contact, event, reminder and mail draft edits after reload. The first unattended runs timed out in a throttled detached view. Foreground scheduling restored the active page conditions. WebKit held a named data store open even after the view was released. The final harness verifies removal from a fresh process. Only this test's named stores were removed. Chrome also passed forced Blob failure, low storage, key rejection, expiry, account isolation and protected-content purge. These checks do not prove iOS quota or private storage retention after closing the browser.
+
+### 28 December · AUTHN-375 · Simulator first launch and signing
+
+Installed the checksum-matched build 72 archive in a dedicated iOS 18.6 Simulator set on the external development volume. On first launch the app showed a session restoration error. The simulator security service reported -34018, the archived executable had no simulated entitlements and the launch storyboard referenced a missing SplashScreen asset. A trial ad-hoc signature on a separate copy passed host signature inspection but macOS rejected the launch with -424 for restricted entitlements. That approach was discarded. No device signing or provisioning was changed.
+
+The workflow now leaves Xcode in charge of simulator identity at link time. A new packaging check rejected build 72 and read both arm64 and x86_64 sections in an isolated synthetic object. Xcode settings reported base entitlement injection enabled. Expo SDK 58's matched splash plugin 58.0.16 generated a 156 pt launch view over the sign-in background with all three logo scales. The transparent logo is a raster export of CardBack, CardFace and IdentityMark from the existing icon in that order. Ruby parsed the workflow and the iOS shell steps passed syntax checks. The production dashboard dependency audit reported zero advisories. Reinstall the next paired preview on a fresh Simulator, check first launch and Keychain restoration, then exercise the share extension. These are pending runtime checks.
+
+28 December 2026 · AUTHN-348 / 353 · In Progress. Replaced the old summary generator and browser cache with sequential on-device requests covering all skipped versions. Tested the real Apple model, controlled browser states and short viewports. [Evidence, measured scope, model constraints and further checks](reports/local-ai-2026-12-28.md).
+
+28 December 2026 · AUTHN-340 / 346 / 348 / 352 / 375 · [Installed Mac acceptance](reports/installed-2026-12-28.md). The preview 71 shell selected the confirmed signed 1.15.2 dashboard offline, rejected three unsuitable caches and restored the synthetic account, album, saved message and account sections after quitting. Physical iOS and Android update and rollback remain separate.
+
+28 December 2026 · AUTHN-178 / 348 · Implemented on testing. [App data staging](reports/ADP_DATA_INVENTORY.md#28-december--app-selected-identifiers-and-snapshot-filters) verified 78 real records on a private copy and incremental snapshots and recipients in a separate fixture. Keep production on the original format pending compatible rollback and authorization. The device-only pilot remains gated.
+
+### AUTHN-375 · 28 December 2026 · Load comparisons and Mail
+
+49cab29, 8ca49c3 and 64f44aa address file indexing during bursts, mailbox reads and repeat app queries. [Results and limits](reports/traffic-2026-12-28.md) include first access, repeated loads, disk costs and the original budget misses. The reader and inbox share compact, localized commands. Chrome passed eight language and viewport combinations. Temporary macOS WebKit and Chrome passed the extended offline, selection and navigation exercise. Physical devices, signed delivery and independent protection review remain separate.
+
+### AUTHN-375 · 28 December 2026 · Simultaneous reads and writes
+
+36e3a3d avoids summing prior item history during ordinary list and quota reads. 795f1d5 narrows the write path and groups eligible private changes after checking the exact source grant again. On the synthetic 32-writer run, user p95 fell from 259.19 to 64.74 ms. [Scope and limits](reports/traffic-2026-12-28.md). Added both parallel upload isolation and 50,000-reading history to the existing source checks. The default local Python lacks jsonschema. Run the existing pinned validator on the quality runner.
+
+### AUTHN-375 · Testing preview 73 preparation
+
+1.16.0, native build 73, developer history through 9a5925d. Six release-note translations, 251 dashboard tests, type checking, zero untranslated strings in 150 scanned screens, dependency audit and changelog consistency passed on the SSD copy. The offline Expo check reports matching versions. Confirm on the clean quality runner. No mobile or desktop installer has been produced for these changes yet. Independent fixes and local checks are ready. Remaining installed-client, signed-export and simulator verification requires the paired preview. Physical device access, Apple service entitlements, a compatible local model and independent ADP review remain separate dependencies. Keep production ADP unchanged.
+
+
+### AUTHN-375 · 28 December 2026 · Deployment and installed tests
+
+**AUTHN-375 · In Progress · 28 December.** Resume all unblocked tasks and continue interface and capacity work. Build 72 has five installer artifacts (iOS Simulator, APK, AAB, Windows and Linux). iOS device and Intel Mac jobs were cancelled. [Apple Silicon](https://github.com/Xarber/xcenter-id/actions/runs/52097000088/job/161089279542) failed the Finder upload test with 503 on a metadata write. Fixed the upload ordering in `ce7b9f6`. Build 72 exposed a simulator keychain entitlement error and missing launch artwork. Verify `801993d` with the next paired build. [WebKit](TESTING.md), [installed Mac](reports/installed-2026-12-28.md) and [local summaries](reports/local-ai-2026-12-28.md) checked. [128-reader comparison and Mail controls](reports/traffic-2026-12-28.md) implemented and tested with synthetic state. Tracked history reads (36e3a3d) and the 32-writer and public read matrices passed in isolation. Track hardware and independent review requirements separately. Checkpoint at 60% weekly remaining after reset.
+
+[1.16.0 verification](reports/preview-73-2026-12-28.md) supersedes the earlier build 72 status. Production and the two installer runs share `0e33a87`. The current Mail menus and account switcher passed on the signed export. `c59baa3` updates the web screenshot collection for the next preview.
+
+### AUTHN-376 · 28 December 2026 · Keyboard and text scaling
+
+An isolated iOS 18.6 Simulator reproduced the keyboard problem at 24.3 points on build 73. The largest text preset exposed clipped actions. The fix and a reusable check are in `2339633`. Recheck a development session, then the next paired preview.
+
+AUTHN-375 finished the production switch and all eight preview targets. The Apple Silicon job passed after a capacity retry. AUTHN-376 passed keyboard checks on the iOS 18.6 development simulator.
+
+**AUTHN-377 · Implemented on testing · 28 December.** An isolated development login printed a synthetic session in a duplicate React key warning. Replaced credential keys with an in-memory generation and distinct component names in `57efe13`. Two regressions passed and no duplicate warning reappeared. Check packaged app account switching and real share credentials.
+
+**AUTHN-378 · Implemented on testing · 28 December.** Native galleries could stay blank until scrolling after a push. `d06fe47` reserves square cells and uses scroll-local measurements. [Simulator online, offline and reconnect evidence](reports/preview-73-2026-12-28.md#development-simulator-follow-up--outside-preview-73). Check a large saved library, rapid scrolling, rotation and a real Android device in the next paired preview. These changes and AUTHN-376 came after the 73 cut.
+
+### Usage checkpoint · 28 December 2026, 03:31 UTC
+
+Paused at the requested weekly stop of 60% remaining (40% used, resets 4 January 2027 at 00:05:22 UTC). No separate five-hour meter or reset was exposed. [Build 73 and follow-up evidence](reports/preview-73-2026-12-28.md) through `75038a1`. Production and all eight verified preview artifacts remain at `0e33a87`. No new promotion or OTA. The development simulator and local fixture servers are stopped. The synthetic origin was removed from the SSD checkout. Dashboard types, 254 tests and the translation and dependency audits passed again with the regular sources. The final local manifest validator could not import Python jsonschema on either available runtime. The GitHub quality job passed for build 73 only.
+
+Next run the configured quality workflow for the newer testing head or use an existing Python environment with jsonschema. Recheck AUTHN-376–378 on the next packaged iOS and Android clients, paired with the same production revision. Keep physical-device, entitlement, independent ADP review and signed OTA activation checks open as listed above. Do not repeat the successful build 73 jobs.
+
+### AUTHN-379 · Same-developer single sign-on
+
+Queued 28 December 2026. Normal priority. Depends on registered client identity, trusted developer ownership and a valid device or browser session. Queue only. No implementation or tests yet.
+
+- Clarified 28 December. Let a verified developer create, name and manage multiple independent sign-in groups in the developer portal. The developer explicitly assigns registered apps they own. Common ownership alone never enables sign-in sharing. Official X-Center apps share automatically within their designated group. Other groups are opt-in. Ungrouped apps remain independent.
+- Verify with two groups owned by the same developer on one device. Signing into Beat Saber Account Sync in group X should offer that account to A, B and C only. Signing into X-Center VRLink in group Y should offer that account to D, E and F (such as X-Center Maps) only. Neither group may suggest, reuse or overwrite the other group’s remembered account, even when both have active sessions.
+- Check both clients’ current registration, verified owner and server-issued group ID on every reuse. Never infer membership from a group name, app prefix or client-supplied claim. Prevent indirect sharing through overlapping memberships. Removing or moving an app, deleting a group, transferring ownership or revoking access must prevent reuse of the old group session. A moved app must never carry an identity from one group into another.
+- Prefer the existing X-Center ID session in the system authentication browser, as described in [RFC 8252](https://www.rfc-editor.org/rfc/rfc8252.html#section-4). Browser cookies alone do not prove group membership. The issuer must check the originating and requesting apps and isolate remembered identities by developer group. Keep the chooser inside trusted X-Center UI. No shared bearer or refresh token, readable account file or cross-developer account discovery. Evaluate a trusted device handoff where the browser cannot reuse a session. Fall back to normal sign-in when identity or eligibility cannot be established.
+- Show the existing avatar and account row with “Are you @user?”, **Use this account** and **Switch account**. Preserve first-link approval and fresh consent for additional permissions. Reuse an existing valid grant without relinking. Keep required security checks and issue a new client-bound session through the existing one-time authorization exchange with PKCE. Each app keeps its own storage, grants and sign-out controls.
+- Verify first link, repeat entry, switching, cancellation, expired sessions, account sign-out, revoked grants, opt-out, app ownership changes and rejection of unrelated or impersonating apps across web, desktop and native. Document SDK and portal behavior when implemented.
+- Show the group name and other participating apps in hosted linking and supported native authorization. Explain that choosing a remembered identity still requires linking the requesting app before it can sign in. Avoid revealing private registrations or implying the user has linked every listed app.
+- In account Settings let each user disable or re-enable shared sign-in per group. Enforce the choice on the server, invalidate stale suggestions and keep unrelated groups and existing app grants working. Verify that disabling group X leaves group Y available.
+- Update the SDK, public API and SDK guides, and the integration skill in the provider and SDK repositories and installed copies. Document eligibility, user controls, isolated sessions and fallback behavior. Keep the chooser and consent in trusted X-Center UI.
+
+### AUTHN-380 · Installer naming and paired release
+
+Queued 28 December 2026. Depends on the shared sign-in batch and the release checks. Replace the old product name in new user-visible package names and release surfaces. Use `xcenter-id` for the IPA. Keep existing bundle identifiers, keychain access, callbacks, installations and immutable release history compatible. Check new artifact and release references, including distribution tooling. Use the existing external SSD for the local unsigned iOS build, then verify the archive and the final copy under iCloud Drive Downloads/IPAs. Never commit local user paths or build output. Push and verify the testing revision, pair mobile and desktop builds with the matching staged web and API deployment, retain the previous version and verify production. No unrelated backlog work requested for this batch.
+
+**Usage checkpoint · 28 December 2026, 19:36 UTC.** At intake 18% weekly usage remained, with zero reset credits and a reset at 4 January 2027, 00:05:22 UTC. UADS §0 specifies a 55% floor in this window. Five-hour usage and reset unavailable. Queue changes only. On resumption, first trace issuer session selection and registered client ownership for AUTHN-379. Implementation, functional testing and the paired release remain pending.
+
+### AUTHN-381 · Custom domain readiness
+
+28 December 2026. Verify that the identity hostname can be customized for any controlled domain and leave current live addresses alone. [Configuration planner](SERVICE_DOMAINS.md) in `67ac40b` passed isolated migration tests and provider/SDK patch checks. Actual traffic and issuer migration are outside this batch.
+
+### AUTHN-379 and 380 · Preview 74 preparation
+
+The owner approved the final icon treatment before pushing. Membership remains a portal decision for the owner. See [the review](reports/preview-74-2026-12-28.md) for the group trust model, API and SDK checks, release naming and outstanding on-device validation.
+
+### AUTHN-382 · First-open suggestions · 28 December 2026
+
+The user asked for a group account in the signed-out Account Overview before any sign-in tap. A web app on a supported registered origin can display the issuer’s suggestion. A signed native sibling can retrieve an expiring reference from a protected sharing group. No group can borrow another client’s tokens. See [integration and boundaries](SIGN_IN_GROUPS.md).
+
+### AUTHN-383 · In-place return · 28 December 2026
+
+An unlinked suggestion says **Link app**. An already linked app offers **Use this account** and applies the verified product session without a popup, browser, sheet or redirect. Account switching remains explicit. Failed or changed grants require a separate user action. The user approved the visual treatment and received the revised action screenshots before push.
+
+Implemented in provider `be403a8` and SDK `669888c`. [Verification](reports/preview-74-2026-12-28.md#returning-to-a-linked-app) includes actual issuer, Node, Chrome and platform checks. Deployment and verification of two installed, signed sibling apps are distinct gates. The developer retains control of live group membership.
+
+### AUTHN-384 · Resume queue, capacity and interface work · 29 December 2026
+
+The paired dashboard and API for AUTHN-382/383 deployed on 28 December at d7e2db7. The public revision was rechecked at intake. The current assignment resumes prior open work, measured performance improvements and interface refinements. Weekly threshold waived by the user for this assignment. A separate five-hour meter was unavailable. Preserve the SSD-only native toolchain constraint, per-account consent and outstanding device evidence. Start with AUTHN-178/348 stored metadata, then older offline and client acceptance issues, translations, summaries, interface and load tests. Record results here and in the active queue.
+
+**AUTHN-384 · 29 December progress.** User specified a stop at 50% weekly remaining. The development SSD is available. Pending username changes and administration search work landed at `72eb4b2`. [Offline group settings and evidence](reports/queue-2026-12-29.md) cover consent safety, small screens and slow responses. Prioritize a reproduced offline calendar race and obscured primary sign-in action before further simulator checks. No change to production data or developer-selected memberships.
+
+**29 December · AUTHN-346, 354, 376, 379 and 384.** Shared sign-in display without credential caching in c02ceba, Calendar local change loading order in b7f83a9. Build 74 passed the default keyboard probe and failed at maximum text. The development iOS simulator passed all six languages at standard and maximum sizes. Recheck packaged iOS and Android. [Scope and evidence](reports/queue-2026-12-29.md).
+
+29 December 2026 · AUTHN-335 / 346 / 384. Refined the native Files toolbar, protected selections and on-demand sharing. Tested a 403-photo album with 200 simulated recipients and two offline photos on an iOS 18.6 simulator. [Evidence](reports/queue-2026-12-29.md#files-and-sharing--authn-335-346-and-384).
+
+29 December 2026 · AUTHN-335 / 346 / 384. `bb65cab` indexes saved-copy listings and `1dfab93` fixes container preferences. Verified simulator paging and cache limits in [the active report](reports/queue-2026-12-29.md). Follow up on offline reminder availability in temporary WebKit storage.
+
+29 December 2026 · AUTHN-343 / 346 / 350 / 354 / 384. `a04b23e` limits thumbnail reads, `70bf7ff` restores reminders during a busy first visit and `eff28f3` groups Settings. Dedicated account notification reads, saved preferences and offline switch feedback passed the [simulator and browser checks](reports/queue-2026-12-29.md). Physical delivery remains unverified.
+
+29 December 2026 · AUTHN-342 / 354 / 363 / 367 / 384. Keyboard and date picker corrections for Calendar, Reminders and Contacts. [Results with four simulator captures](reports/queue-2026-12-29.md#calendar-and-contacts-on-ios). Testing only.
+
+29 December 2026 · AUTHN-178 / 384. Calendar and Contacts corrections in f83f6a9. Administrator page search tested against the previous implementation and 100,000 synthetic accounts. [Results and limits](reports/queue-2026-12-29.md#large-administrator-searches).
+
+29 December 2026 · AUTHN-342 / 354 / 363 / 384 · The hosted book checks all choices for duplicate UIDs. The editor can resolve links without fetching a second contact list. The [directory and picker checks](reports/queue-2026-12-29.md#private-friend-links) passed in Chrome and the API suites. The initial isolated simulator retry stopped during launch under load.
+
+29 December 2026 · AUTHN-342 / 346 / 354 / 363 / 384 · Links from 1949cc9 exercised both ways with synthetic iOS data. Friends now pages active controls, searches every page, distinguishes missing data from empty lists and offers retry. 280 dashboard tests, type checking, localization, Chrome and simulator checks recorded in [the report](reports/queue-2026-12-29.md#friends-under-partial-load). Physical contacts and external sync remain open.
+
+29 December 2026 · AUTHN-178 / 348 / 384 · Added offline staging of existing imported lyrics lookups, preserving payloads and public metadata. [37 related checks passed](reports/queue-2026-12-29.md#historical-audio-lookups). No production data was changed.
+
+29 December 2026 · AUTHN-178 / 342 / 348 / 384 · Old content-derived calendar and contact ETags can now be protected in an offline staging copy without invalidating pending edits. [Fifty-six tests](reports/queue-2026-12-29.md#legacy-dav-revisions) passed. This follows `1e61817` for older audio matches.
+
+29 December · AUTHN-342 / 354 / 363 / 384. Reused the current public photo presence hint for repeated Friends reads. [Synthetic timings and authorization checks](reports/queue-2026-12-29.md#friends-on-larger-accounts) are recorded separately from live verification.
+
+29 December · AUTHN-317 / 343–346 / 353 / 384. Native offline account switching now checks both session deadlines, uses an embedded photo where available and reports errors inside the drawer. The [simulator report](reports/queue-2026-12-29.md#saved-accounts-offline) records tested account boundaries and what still needs installed-device coverage.
+
+29 December · AUTHN-340 / 348 / 352 / 384. Five Apple Silicon packaged launch cases revealed that two preview workflows ranked newer exports below the installer. Added joint ordering for future signed testing dashboards, with production ordering unchanged. [Evidence, live mismatch and next checks](reports/queue-2026-12-29.md#installed-mac-updates-and-ordering).
+
+29 December · AUTHN-342 / 350 / 363 / 375 / 384. Indexed the selected friend lookup in the four single-recipient paths. [Test results](reports/queue-2026-12-29.md#choosing-one-recipient) include 100-friend timing, locked, unrelated and stale relationships.
+
+29 December · AUTHN-350 / 353 / 375 / 384. Indexed incoming tracked shares, retained current relationship authorization and measured a 100,000-row background population. [Measurements and checks](reports/queue-2026-12-29.md#incoming-tracked-items).
+
+29 December 2026, 04:10 UTC · AUTHN-348 / 353 / 384 · Paused at 50% weekly remaining per user, reset 4 January 2027 at 23:38:38 UTC. Five-hour meter unavailable. Testing commits through `1058fee` include indexed incoming shares (`d68e8ff`) and smaller local AI prompts. [Results and next action](reports/queue-2026-12-29.md#weekly-checkpoint). Reconcile the local dashboard typecheck first. Production remains separate.
+
+## AUTHN-385 · 29 December 2026 · Pair build 75 with the web and API
+
+User requested the regular builds and production deployment, plus a local unsigned iOS device archive in iCloud Downloads/IPAs, then a stop. Use the connected development SSD for the local build. Refresh the outdated installed Expo component from its tracked source, check the locked install and matching metadata, verify signed web resources, rehearse restore with the candidate and prior API, confirm the served revision and keep one rollback. No platform promotion or new distribution channel.
+
+29 December 2026 · AUTHN-385 · Verified build and deployment for `27fd60e` (1.18.0 / 75). The live web and API, prior rollback, isolated recovery and signed web files passed verification. GitHub mobile and desktop jobs passed after two hosted Mac allocation failures. macOS confirmed the upload of the separately checked local iOS archive. [Verification, artifact checksums and distinct iOS runtimes](reports/preview-75-2026-12-29.md). No stable installer publication or OTA activation. Pause further development at the user's request.
+
+## AUTHN-386 · 30 December 2026 · Verify OTA, offline behavior and protection status
+
+The user asked which of the three areas is finished and requested simulator testing. Use existing build 75 packages and SSD-backed test devices, plus isolated service and pilot fixtures where a release package cannot exercise the scenario directly. Do not activate production updates or migrate data for this investigation.
+
+**Simulator investigation verified · 30 December 2026.** [Evidence](reports/simulator-75-2026-12-30.md). Recorded the original Android failure and corrected the native directory, private file creation and drop layout in `5acbeaf`. Repaired web test fixtures in `e0a710f`, and added repeatable protection tests for explicitly selected simulators in `d275143`. Both platforms passed saved content, queued replay, account boundaries and expiry on test clients. Reconnect still closes the note to its folder. Build 75 OTA parity failed. The historical build 70 download control passed. The protected pilot refused emulator software keys. A new Android build, real update delivery and physical protection checks remain separate gates. The live revision did not change.
+
+## AUTHN-387 · 30 December 2026 · OTA, offline and ADP implementation and release
+
+Finish all three, prioritizing OTA. Test with the available simulators, then build and deploy. The user approved reviewed promotion to main for this batch. The previous restriction on release in AUTHN-386 applied only to its investigation. Keep the hardware, independent review and recoverability gates for production protection, and record any unmet checks explicitly.
+
+## AUTHN-388 · 30 December 2026 · Mandatory server-side storage protection
+
+Basic encryption must always be enabled for every data kind, independently of client or ADP support. The user approved a rehearsed, verified migration of X-Center ID state and backups only with a brief service pause, and enabling filesystem encryption capability on the shared disk. Keep other applications unchanged.
+
+**Clarification before any live change** — application-managed encryption required. No system-based directory encryption. The existing permission to pause only the affected services and verify conversion copies still applies.
+
+**AUTHN-389 · In Progress · 30 December 2026 · Protect service database exports.** The owner could open a service record as readable JSON. Preserve server application access and metadata browsing, restrict dashboard service downloads to authenticated encrypted exports and document recovery with a separate key. Cover native, desktop and web, including query variations and binary downloads. User-owned app records keep their existing behavior. This is part of 388 and does not depend on opt-in ADP.
+
+**AUTHN-387 / 389 · Implementation checkpoint.** Desktop controls in 17fce7b passed 344 focused checks including signed preview, pinned download, trial rejection and rollback. Mobile runtime and foreground checks are in 795ce12 and 95211d1. Service management now uses age downloads with separate per-client recovery identities. Eight API and streaming tests covered metadata, owner/admin separation, personal containers, unchanged backend access, wrong credentials, corruption, truncation and operator recovery. Dashboard type checking passed. Live activation and platform checks are still required.
+
+**AUTHN-388 / 389 · Implemented on testing, cutover pending.** The mandatory keyed SQLite adapter, copy-only migration, verified backups and recovery, and authenticated portal downloads in e12a02c passed [focused and integration checks](reports/required-encryption-2026-12-30.md). A read-only seven-store appliance rehearsal passed twice. Finish protecting historic copies, stage both versions with the keyed driver, coordinate all five processes, verify live state and backup, then record evidence. Shared disk settings remain unchanged.
+
+**AUTHN-387 · Offline continuity on testing.** [Browser results and native safeguards](reports/continuity-2026-12-30.md). Repaired a stale copy after a second edit and preserved ordinary reader context across access changes. Check signed-in native builds on isolated devices, including reconnect, protected folders and account changes. Keep OTA and protection deployment checks open.
+
+- 30 December 2026 · AUTHN-388 / 389. Encrypted the active state and backups and installed the sealed service-export boundary. [Storage checks](reports/required-encryption-2026-12-30.md). AUTHN-387 adds native entry at 6d3f596. Optional device protection is still a distinct acceptance item.
+
+**AUTHN-387 · 30 December 2026.** [iOS continuity](reports/continuity-2026-12-30.md#mid-save-outage-and-reconnect-on-ios) includes the interrupted save and a second offline edit. Separate installed release and update checks remain on the active ledger.
+
+**AUTHN-387 / 390 / 391 · 30 December 2026.** [Android cold start, edit replay and mobile sign-in](reports/continuity-2026-12-30.md#android-cold-start-and-edit-replay) exercised the approved layouts and a cross-device QR approval on isolated clients. Release evidence is tracked in the active queue.

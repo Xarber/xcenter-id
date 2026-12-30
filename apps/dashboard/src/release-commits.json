@@ -1,4 +1,619 @@
 {
+  "1.19.0": {
+    "revision": "7344fcc2038f584075b2303b86a261a4a0b2024f",
+    "commits": [
+      {
+        "id": "27fd60ee66966f85ef03c270691966b89f9b6a62",
+        "title": "chore(release): prepare X-Center ID 1.18.0 build 75 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "bb20665acddee0c509ecedfa897cb5b0e976220f",
+        "title": "docs(release): record build 75 delivery and production checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "d2751438a567b100fa4c4c8faaf413b80cb7dd7e",
+        "title": "test(protection): run trusted-device checks on named iOS and Android simulators",
+        "detail": "Changed areas: docs/TESTING.md, packages/protected-storage."
+      },
+      {
+        "id": "e0a710fa33c266318f022271c11f348afd23387d",
+        "title": "test(offline): restore browser fixtures and isolate macOS viewer checks",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "5acbeafb7fbc75067638f0e3429eb5b93e685150",
+        "title": "fix(android): restore file rows and private offline writes",
+        "detail": "Resolve the OS-provided storage parent before checking child paths. Create pending files through Expo Directory, and preserve a single native layout child for the Android drop target. Verified cold start, queued edits, account isolation and expiry on synthetic accounts."
+      },
+      {
+        "id": "4288e26bb147167c1b250de71987d304861b1322",
+        "title": "docs(qa): record offline, update and protection checks for build 75",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "795ce129b70c77458160655541c2b36ad1d12741",
+        "title": "fix(ota): bind local and hosted builds to verified managed Expo runtimes",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "95211d1a71b7af71d23153bcf88644e6323d9469",
+        "title": "feat(ota): check compatible mobile updates on reconnect and expose signed release details",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md, services/api."
+      },
+      {
+        "id": "17fce7be770248a5553b1e4033a65cfc6e7f9c86",
+        "title": "feat(ota): preview and approve signed desktop updates without interrupting work",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/RELEASES.md."
+      },
+      {
+        "id": "e12a02c58150dab41e01c75a47a5a5f494475107",
+        "title": "feat(storage): seal service exports and pin application encryption libraries",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/HOSTED_DATA.md, docs/TASKS_ARCHIVE.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "d4c06f4a7b7ea1f569891e8aa67a7e86ee47eff2",
+        "title": "feat(storage): require application encryption for all persistent databases and backups",
+        "detail": "Changed areas: deploy/xcenter, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/INDEX.md, docs/SECURITY.md, docs/TASKS_ARCHIVE.md and 3 more."
+      },
+      {
+        "id": "827f84ac4523f5aae274c653ba06939aa96c9a1a",
+        "title": "fix(deps): patch desktop packaging and Expo fingerprint dependencies",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/reports."
+      },
+      {
+        "id": "9ed0cf61fdabefe4a060ce570d7c2836fc2aab7a",
+        "title": "test(ota): require matching release notes in the offline export",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "ea44a785c7abdf9a0ba22791f402cb2976369dc4",
+        "title": "fix(storage): separate archive protection from recovery credentials and data",
+        "detail": "Changed areas: deploy/xcenter, docs/operations, docs/reports, services/api."
+      },
+      {
+        "id": "8c4775d9ec30ecd96deac9bbab0c800ba4a18d19",
+        "title": "fix(storage): let the encrypted driver initialize standalone API stores",
+        "detail": "Changed areas: docs/reports, services/api."
+      },
+      {
+        "id": "14b0f378c239b8ecb051691ef060e5fc9b360c70",
+        "title": "fix(offline): preserve eligible readers and refresh saved copies after edits",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "6d3f596d9aaab8f9fb9ae1326a034a2a87c6815c",
+        "title": "feat(protection): bind trusted device screens to confirmed native sessions",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "2a351bdd60c1ef84caa3e3b99c54e831d05fcc92",
+        "title": "fix(protection): verify native translations from the shipped modules",
+        "detail": "Changed areas: .github/workflows, packages/protected-storage."
+      },
+      {
+        "id": "34b65ac5dce20c9a532a3258120cf3ed2c1e81e1",
+        "title": "docs(storage): record production encryption cutover and recovery evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "3fd6b3e56ae73905fda18325a0576b9dca4b4e6b",
+        "title": "feat(protection): verify private file copies across trusted device recovery",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "32a9347c78ca4f33279beaf9571997fd54f59703",
+        "title": "fix(release): recognize Android scheme labels while pinning one certificate",
+        "detail": "Changed areas: docs/RELEASES.md, scripts/nightly-distribution.py, scripts/nightly-distribution.test.py."
+      },
+      {
+        "id": "b229d399abcab44d95237c92ebe328f42fb77fa0",
+        "title": "fix(offline): preserve saved text across transport failures and replay",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
+        "title": "fix(protection): release the Expo presenter when its module is retired",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "e7675cd34500c4a10c1719e66fb3ef98a4ce0a84",
+        "title": "chore(release): prepare X-Center ID 1.19.0 build 76",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "07513a4e82f6f4d4c3a4f7ab338d949f3a33aa29",
+        "title": "fix(ios): preserve the verified share template on repeated local builds",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "5ebcbfe55fcdbfc14a2e119974019c031390af2d",
+        "title": "fix(ci): separate Apple build targets from hosted runner architecture",
+        "detail": "Changed areas: .github/workflows, docs/RELEASES.md."
+      },
+      {
+        "id": "8395ded54c68004aa284a6eac496a646d227d4cf",
+        "title": "feat(auth): redeem approved mobile QR sign-ins without a browser session",
+        "detail": "Changed areas: docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "7344fcc2038f584075b2303b86a261a4a0b2024f",
+        "title": "feat(mobile): share the sign-in layout and complete QR approval inside the app",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/DASHBOARD.md, packages/expo."
+      }
+    ]
+  },
+  "1.18.0": {
+    "revision": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
+    "commits": [
+      {
+        "id": "f860933321637ec4ebec149de52a858964a1c0a7",
+        "title": "chore(release): prepare X-Center ID 1.17.0 build 74 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "0355d9af56648df36ad98f12c44b1f752440f084",
+        "title": "docs(sdk): pin installation examples to the reviewed sign-in group SDK",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/SIGN_IN_GROUPS.md."
+      },
+      {
+        "id": "be403a808adabfa59ef275fff992d2b54c7903bc",
+        "title": "feat(identity): apply eligible group accounts without leaving the app",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "d7e2db7b726446e9834a02a721f949d7461b2f4b",
+        "title": "docs(sdk): distinguish Link app from in-place account sign-in across adapters",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/API.md, docs/INDEX.md, docs/SECURITY.md, docs/SIGN_IN_GROUPS.md and 3 more."
+      },
+      {
+        "id": "169563d46aae751c0ecfff911053a4823ed2f7d3",
+        "title": "docs(release): record verified shared sign-in cutover and resume the queue",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "72eb4b2d749fb8d67d4c95c325585c48dad1400a",
+        "title": "feat(accounts): protect rename requests and bound administrator search work",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/reports, services/api."
+      },
+      {
+        "id": "c02ceba8d12e647ca8160a8e933f4d3adb597fbe",
+        "title": "feat(dashboard): keep shared sign-in settings readable offline",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/OFFLINE_MUSIC.md, docs/SIGN_IN_GROUPS.md, docs/TASKS_ARCHIVE.md and 2 more."
+      },
+      {
+        "id": "b7f83a9df80df831de325d053c598e12425298f9",
+        "title": "fix(calendar): reopen the current offline event when local edits finish loading",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "a14f59e73a332a5639973b520217a5c701915d6c",
+        "title": "fix(mobile): keep localized sign-in controls above the keyboard",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports, packages/expo."
+      },
+      {
+        "id": "a16f4ef292da0058c7c0c934b7c178ed2673263e",
+        "title": "fix(files): simplify mobile selection and load share recipients on demand",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/APP_CONTAINER_FILES.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "bb65cab9615ac6312fd74731d97b4b7ceb470409",
+        "title": "perf(files): index saved copies by folder and reconcile refreshes after edits",
+        "detail": "Changed areas: apps/dashboard, docs/APP_CONTAINER_FILES.md, docs/reports."
+      },
+      {
+        "id": "1dfab93ad8e2ea0cd4681b6dbd3fc65c7f2b34a2",
+        "title": "fix(settings): distinguish saved folder preferences from pending reads",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "a04b23eb8a8005d1767d6031b51f1b75ad55c850",
+        "title": "perf(photos): reuse album thumbnails and center deep filmstrip selections",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "70bf7ff5986b59ab7fc3043355aeb74f8e7e3bcf",
+        "title": "fix(calendar): load reminders without waiting on offline edits",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "eff28f323b48141e8e55969dcb46c4266938d79b",
+        "title": "refactor(settings): group mobile actions and clarify calendar permissions",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/reports."
+      },
+      {
+        "id": "d212e5d90b923cb238516fc05946047a103cf4d2",
+        "title": "perf(settings): read account alerts independently of tracked items",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TRACKED_ITEMS.md, docs/reports, services/api."
+      },
+      {
+        "id": "f83f6a9309a0f41592d927b353279dc948a26b30",
+        "title": "fix(calendar): keep notes and native date controls visible while editing",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a1db7058bec82d7caa777a7e80032e6e1074b079",
+        "title": "perf(admin): open matched profiles only for the requested page",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/API.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports, services/api."
+      },
+      {
+        "id": "1949cc94309e978b355b83dd389e29b23de895d9",
+        "title": "perf(contacts): resolve friend links across the whole hosted book",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "5c01edc69be8ff98201034b66ccfbfd80f5fce59",
+        "title": "fix(friends): keep searchable pages usable when shared lists fail",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/DAV.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "1e61817ce19db8d0567391c90339b3e1a4677dce",
+        "title": "feat(storage): stage private lookups for older audio matches",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "ee8a6bf731bfb55bfb5a93c881796e59a0e38f97",
+        "title": "feat(dav): preserve client revisions on protected database copies",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "661844bfb62322eac3da8bef4067b88caed28c5e",
+        "title": "perf(friends): read the current directory and avatar hints in one snapshot",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "e70cc91eb4255bc6e78f2ccea4bdad007933ccf0",
+        "title": "fix(offline): reopen eligible saved accounts within their device sessions",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/OFFLINE_MUSIC.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "099822458e7ee1754918d6030e854caba3674456",
+        "title": "fix(desktop): order signed previews across installer and web runs",
+        "detail": "Changed areas: .github/workflows, apps/desktop, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md, docs/reports and 1 more."
+      },
+      {
+        "id": "145b890a263d287eddb5ad0c3d18d81bb69a5e15",
+        "title": "perf(sharing): resolve a selected friend by relationship ID",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/FRIENDS.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "d68e8ffab4af6a8d91220f2ebe4abee23cc8dbb0",
+        "title": "perf(tracking): index incoming shares and reuse recipient details",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TRACKED_ITEMS.md, docs/reports, services/api."
+      },
+      {
+        "id": "1058feec2eef404babe51e2646a09e0f43041417",
+        "title": "fix(changelog): give detailed skipped releases shorter local prompts",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md."
+      },
+      {
+        "id": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
+        "title": "docs(queue): checkpoint offline and capacity work at the weekly cutoff",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      }
+    ]
+  },
+  "1.17.0": {
+    "revision": "f57e28979217c755248f13aa921755c4dc2a0321",
+    "commits": [
+      {
+        "id": "0e33a87ce3afd08784bd7ebd78522a6819fb5517",
+        "title": "chore(release): prepare 1.16.0 build 73 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "2339633c3781aad8ecfce8cb525d62213b80b1ba",
+        "title": "fix(ios): keep sign-in actions within the keyboard and text-size bounds",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TESTING.md, packages/expo."
+      },
+      {
+        "id": "c59baa3890c22c30677f6b1959cbfa38631b5003",
+        "title": "test(dashboard): refresh signed 1.16 screenshots and exercise current menus",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md."
+      },
+      {
+        "id": "57efe133a0fde5811b4e12f91ca60aceb3fe313b",
+        "title": "fix(native): keep session credentials out of React keys and diagnostics",
+        "detail": "Changed areas: apps/dashboard, docs/SECURITY.md."
+      },
+      {
+        "id": "d06fe47214be36a695c1bb16637beca20dc10b91",
+        "title": "fix(photos): reserve native tiles and measure visibility inside the scroller",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md."
+      },
+      {
+        "id": "75038a18a375966e351448d1ddee1ba013ba8213",
+        "title": "docs(verification): record the production switch, eight previews and simulator follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "44eb7792f1e97f4f3b5c02c0c50a8fe25066203d",
+        "title": "docs(queue): checkpoint native verification at the weekly stop",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "8c8995c9527aaef40466f378e6ec1c9eac24d986",
+        "title": "docs(queue): record group sign-in, user controls and installer requirements",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "67ac40b5c941464b8906c4ce4555ff276a2d1cf9",
+        "title": "feat(config): preview custom identity and mail domains across server and SDK",
+        "detail": "Changed areas: config/service-domains.json, docs/SERVICE_DOMAINS.md, scripts/domain-patch.py, scripts/test-domain-patch.py, services/api."
+      },
+      {
+        "id": "6d7872735cdc20b28f3b0a7ed93fcab6dc4180c9",
+        "title": "feat(auth): offer shared sign-in within developer-defined app groups",
+        "detail": "Changed areas: README.md, apps/dashboard, docs/INDEX.md, docs/SIGN_IN_GROUPS.md, packages/expo, services/api and 2 more."
+      },
+      {
+        "id": "6c280a8846d67c01e17cccb5dc2f35a56be7354d",
+        "title": "fix(distribution): use xcenter-id for mobile downloads and preview artifacts",
+        "detail": "Changed areas: .github/workflows, README.md, apps/dashboard, apps/desktop, docs/RELEASES.md, scripts/collect-release-candidate.py and 6 more."
+      },
+      {
+        "id": "f57e28979217c755248f13aa921755c4dc2a0321",
+        "title": "fix(deps): update Expo certificate dependency to node-forge 1.5.0",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
+  "1.16.0": {
+    "revision": "9a5925d5759ff8f9282c8914e047cd056c145050",
+    "commits": [
+      {
+        "id": "9934995a60ef981d0ed1cb093b4da82179d825f4",
+        "title": "chore(release): prepare 1.15.2 build 72 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "36ea58981afecb16c10815497d9433aa8c4f89e5",
+        "title": "docs(operations): record build 72 cutover and capacity checkpoint",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "f82edb1524df17a12098ff81bb9c46841d6155f7",
+        "title": "docs(queue): record user checks and reopen skipped-release summary coverage",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "0a274ee85ab870af9c8ecb3f321309fb3b06821d",
+        "title": "docs(queue): require lightweight local AI for skipped-release summaries",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "ce7b9f68718bb6b324d3d2c96c149dd5a1120e82",
+        "title": "fix(finder): release upload capacity before acknowledging writes",
+        "detail": "Changed areas: apps/desktop, docs/ACTIVE_TASKS.md, docs/DESKTOP.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "572b3a85d80c95657fdeedc592aa92859241bc99",
+        "title": "test(offline): exercise reconnect and encrypted saves in isolated WebKit sessions",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md."
+      },
+      {
+        "id": "801993dc4e306d9ce2d60ee78f76e63b07511170",
+        "title": "fix(ios): preserve simulator Keychain identity and bundle launch artwork",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/RELEASES.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "f852ece84cf904e4675ad8e342f6253a0d142ecd",
+        "title": "feat(changelog): generate skipped release summaries with installed local models",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md and 1 more."
+      },
+      {
+        "id": "9aac0c6076ebad1d0e8c3a1b1d18967a581c90b8",
+        "title": "docs(offline): record installed Mac cache and account recovery checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "5f1d8c6c5fa3e7f217df5d2ef6487dbf76adf0fc",
+        "title": "docs(license): include the existing AGPL terms at the project root",
+        "detail": "Changed areas: LICENSE, README.md."
+      },
+      {
+        "id": "a7eb635f65237bc89ad5eabb95aeafbd8b9bb917",
+        "title": "feat(storage): seal app record identifiers and backup selections on new and staged stores",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/HOSTED_DATA.md, docs/TASKS_ARCHIVE.md, docs/reports, services/api."
+      },
+      {
+        "id": "49cab299790d7c7e38e51330fd95654bd8bdffc6",
+        "title": "perf(files): commit small uploads together and seal listings while bytes are available",
+        "detail": "Changed areas: docs/TESTING.md, services/api."
+      },
+      {
+        "id": "8ca49c3495c6256d840f35162b7dfd8d48c8f3d6",
+        "title": "perf(mail): share one-turn inventory reads and resolve sender badges by page",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "64f44aa47ff046007f61ea6d9ad4182128930124",
+        "title": "perf(records): reuse authenticated pages after fresh grant and membership checks",
+        "detail": "Changed areas: docs/ADVANCED_DATA_PROTECTION.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "d85ea61e2de739db2e524ffb443ef5d5c0a26aa9",
+        "title": "feat(mail): unify message actions and give narrow inboxes more room",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/MAIL.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "36e3a3de7227d77ad840329e4751c4418b08cbb2",
+        "title": "perf(tracking): read current items and account usage without scanning past readings",
+        "detail": "Changed areas: docs/TRACKED_ITEMS.md, docs/reports, services/api."
+      },
+      {
+        "id": "795f1d51232edfc115f82444bef5a2add83014ff",
+        "title": "perf(records): group small private writes with per-request grant and quota checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/HOSTED_DATA.md, docs/SECURITY.md, docs/reports, services/api."
+      },
+      {
+        "id": "9a5925d5759ff8f9282c8914e047cd056c145050",
+        "title": "ci(quality): exercise concurrent listings and long tracking histories",
+        "detail": "Changed areas: .github/workflows, docs/TASKS_ARCHIVE.md, docs/TESTING.md, uads.json."
+      }
+    ]
+  },
+  "1.15.2": {
+    "revision": "1e33f1238ae36798701a97cf791fa2a8fab902a6",
+    "commits": [
+      {
+        "id": "da9553114bb3b6ce3688f6ebd8ceeb66f713c5a8",
+        "title": "chore(release): prepare 1.15.1 build 71 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a161376b5d77ab999556e3dcd502461e714cec6f",
+        "title": "docs(release): record build 71 preview dispatch and production handoff",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "1a5e05e850b87c995f4fea81d91d54a44fdcb635",
+        "title": "docs(queue): record build 71 results and the next capacity pass",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "d4b1e8a27f08d9c8deb16dbaabfa23756e1ec05d",
+        "title": "perf(contacts): coalesce portrait renders and bound encrypted thumbnail reuse",
+        "detail": "Changed areas: docs/DAV.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "c3e9d6d855410f12a70911f3425952f6ac56024f",
+        "title": "perf(dashboard): page busy calendars and load only visible contact photos",
+        "detail": "Changed areas: apps/dashboard, docs/DAV.md, docs/TESTING.md."
+      },
+      {
+        "id": "9ffcd8fd63a41839e0c8b78f6aed020bab1bda37",
+        "title": "perf(navigation): load other accounts on demand and refine dashboard controls",
+        "detail": "Changed areas: apps/dashboard, docs/NAVIGATION.md."
+      },
+      {
+        "id": "fdc29d8dcc964c75bf4b92d9bb2ffeed0ae40a81",
+        "title": "perf(files): share bounded thumbnail renders across authorized gallery readers",
+        "detail": "Changed areas: docs/SECURITY.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "d3081c676d4e155d0cbac84f9d6877806cbf77df",
+        "title": "fix(offline): share initial vault setup and reject stale snapshot writes",
+        "detail": "Changed areas: apps/dashboard, docs/TESTING.md, docs/reports."
+      },
+      {
+        "id": "ffbbc9bdccafd0ee409358e4103173594093f2a2",
+        "title": "perf(libraries): prioritize visible previews and simplify the file toolbar",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md, docs/TESTING.md."
+      },
+      {
+        "id": "6f9a6b5668c5c0f00e6f3f4e56deff7222264b93",
+        "title": "test(performance): enforce photo and contact portrait latency budgets",
+        "detail": "Changed areas: config/performance-budgets.json, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "1e33f1238ae36798701a97cf791fa2a8fab902a6",
+        "title": "perf(mobile): load gallery and file thumbnails near the visible rows",
+        "detail": "Changed areas: apps/dashboard, docs/PHOTO_LIBRARIES.md."
+      }
+    ]
+  },
+  "1.15.1": {
+    "revision": "415ca2f550a479cfff70efdc2b85f8bf35c5f81f",
+    "commits": [
+      {
+        "id": "2a0499d4e95f500167e1b42a32a68761da62d5e0",
+        "title": "chore(release): prepare replacement 1.15.0 build 70",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "3f95552ff0b3407e93fbe62159bd3be071effc01",
+        "title": "chore(release): promote X-Center ID 1.15.0 build 70 (#24)",
+        "detail": ""
+      },
+      {
+        "id": "d7d4634501a0f1e7edbeed6c8ea86d4f03ba00c5",
+        "title": "docs(release): checkpoint build 70 and WebKit follow-up",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "e6fbe368e5e99b85dc537a51c1330c25236adbc5",
+        "title": "docs(queue): track authorization loading and cancellation return",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "2547e3e71e10cc1756fbce3c37b828c1f8c4b37a",
+        "title": "fix(auth): keep consent visible and return cancellations to the requesting app",
+        "detail": "Changed areas: apps/dashboard, docs/IDENTITY.md, docs/INTEGRATION.md, docs/TESTING.md, packages/expo, services/api and 1 more."
+      },
+      {
+        "id": "575804bfacaf0b95ad5aae8406b7bbf301e2f34d",
+        "title": "docs(auth): record consent regression checks and build 70 retry",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a4d59d4aabde1a7f731ee692cb35d7731cfe245e",
+        "title": "test(capacity): measure large active mailboxes and file trees under contention",
+        "detail": "Changed areas: .github/workflows, config/performance-budgets.json, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "ac2c8a1eaaa55eb3044f3099c67add129f600d7a",
+        "title": "perf(files): seek folder members and roll up transactional byte totals",
+        "detail": "Changed areas: docs/API.md, services/api."
+      },
+      {
+        "id": "1fca06e03a756f3c911e49d48444759b018d708c",
+        "title": "perf(mail): share authenticated preview work and bound inbox concurrency",
+        "detail": "Changed areas: docs/MAIL.md, docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "75df18810d8498b0a601faf4f69ac814ec19b3e8",
+        "title": "test(capacity): reproduce simultaneous first reads during mailbox changes",
+        "detail": "Changed areas: .github/workflows, docs/TESTING.md, services/api."
+      },
+      {
+        "id": "77e7fe8acaadf2f1df2dfd37f227835ba59222b2",
+        "title": "perf(files): coalesce cold folder reads and bound index transactions",
+        "detail": "Changed areas: docs/API.md, services/api."
+      },
+      {
+        "id": "546fd6e76afcc76b19f65cbf0dce99ae80ddee23",
+        "title": "docs(release): record build 70 cutover and verified update feeds",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "add07e830f233945d300d5702352b900dbef6393",
+        "title": "perf(files): reuse sealed album descriptions with current membership and favorites",
+        "detail": "Changed areas: docs/API.md, docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "909a0546b479f9b0b982465219762d06359fb731",
+        "title": "perf(updates): absorb simultaneous launches and share in-flight verification",
+        "detail": "Changed areas: docs/RELEASES.md, services/api."
+      },
+      {
+        "id": "712ed448a6528866377c1a64f21cd843d4a4c147",
+        "title": "perf(web): revalidate public entry pages without reopening every file",
+        "detail": "Changed areas: docs/TESTING.md, docs/operations, services/api."
+      },
+      {
+        "id": "9e72c3e43adcc054aaae12bdd14fcf78f0b462ab",
+        "title": "test(updates): check hard queue bounds and disconnects during verification",
+        "detail": "Changed areas: services/api."
+      },
+      {
+        "id": "48ae90807c79fe62de184e1325519ac7de65b337",
+        "title": "perf(storage): commit small bursts of service writes together",
+        "detail": "Changed areas: docs/API.md, services/api."
+      },
+      {
+        "id": "7d6aaacbee2ca5dd484e42da1e0e2271d3883b26",
+        "title": "fix(offline): bound encrypted saves and check browser storage before transferring",
+        "detail": "Changed areas: apps/dashboard, docs/OFFLINE_MUSIC.md."
+      },
+      {
+        "id": "415ca2f550a479cfff70efdc2b85f8bf35c5f81f",
+        "title": "docs(capacity): record performance comparisons and release boundaries",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports."
+      }
+    ]
+  },
   "1.15.0": {
     "revision": "f77232f1aba2d41c959329e2ca00cab7d8187ee4",
     "commits": [

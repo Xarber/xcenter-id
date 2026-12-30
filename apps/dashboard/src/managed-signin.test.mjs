@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {authorizeIOSBackend} from '../../../packages/expo/backend-signin.ts';
-import {matchesNativeCallback,webSignInUrl} from '../../../packages/expo/managed-signin-urls.ts';
+import {isNativeCancellation,matchesNativeCallback,webSignInUrl} from '../../../packages/expo/managed-signin-urls.ts';
 
 test('managed web sign-in starts at a same-origin HTTPS backend route',()=>{
   const origin='https://app.example.test';
@@ -51,4 +51,17 @@ test('closing the iOS sheet cancels product session polling',async()=>{
     }),
   },async()=>{},()=>assert.fail('the system already closed the sheet'));
   assert.equal(cancelled,true);
+});
+
+test('a returned authorization cancellation ends the sheet only for this exact attempt',()=>{
+  const callback='https://app.example.test/signin';
+  const issuer='https://id.example.test';
+  const state='pending-attempt';
+  const result=callback+'?'+new URLSearchParams({error:'access_denied',error_description:'The user declined.',state,iss:issuer});
+  const valid=value=>isNativeCancellation(value,callback,state,issuer);
+  assert.equal(valid(result),true);
+  for(const other of [result+'&state=other',result+'&code=unexpected',result+'&id_token=token',result+'#fragment',
+    result.replace('app.example','different.example'),result.replace('pending-attempt','another'),
+    result.replace('id.example','other.example'),result.replace('access_denied','invalid_scope'),
+    result.replace('The+user+declined.','App+authorization+changed.')])assert.equal(valid(other),false);
 });

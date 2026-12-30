@@ -47,6 +47,14 @@ If the portal shows that an administrator approved the registered callback URLs,
 
 Use the SDK’s [configuration and sign-in guide](https://github.com/Xarber/xcenter-id-sdk/blob/main/docs/CONFIGURATION.md) for explicit settings, environment variables, and `xid.json`. Use a distinct public configuration file for a mobile or browser bundle. Put confidential OAuth and service database secrets into protected server configuration. Save only sessions whose callback and issuer identity the SDK validated.
 
+### Sign-in groups
+
+Ask which named group, if any, the developer wants when several apps should remember the same account. Verify ownership and active, secure registrations in Developer Apps. Explicitly choose membership under **Sign-in groups** only when authorized. Never infer it from names, a common domain or a developer account. Keep other products separate. Add each app’s icon and preserve the group disclosure in the trusted provider UI.
+
+Render the official Account Overview before a sign-in tap. Restore this client’s own session first. For an eligible suggestion, **Link app** opens first-time consent, **Use this account** exchanges an existing link in place, and **Switch account** opens the trusted chooser. On success, store this app’s own verified session, update the complete profile in the same card and start permitted sync. Never redirect, launch a browser or open a sheet for **Use this account**. If it fails, leave **Review access** for a separate tap. Use ASWebAuthenticationSession on iOS and the normal system browser elsewhere for first links, switches and permission changes.
+
+For same-site HTTPS web apps, register the exact parent origin via the callback, allow the issuer frame and implement both GET and POST on the same-origin start path. For Node use the SDK’s Next.js example and `oauth.useAccount`. On native, configure a distinct protected sharing group per portal group. Use the Expo config plugin, Apple Keychain access groups or the Android signed-package allowlist and provider. Connect `selectAccount` to the Swift, Kotlin or Flutter adapter. Only the expiring suggestion reference may be shared. Keep installation proofs, tokens, cookies and verifiers private to each client. No extra scope. Missing proof or unavailable platform support requires explicit interactive sign-in. Keep **Settings → Shared sign-in** opt-out, app-only QR isolation, first-link consent and the hosted Stay signed in switch. Treat `getSignInGroup(identity)` as display text only. Test two distinct groups, first link, no-navigation resume, switching, expiry, opt-out and cancellation. [SDK setup and examples](https://id.xcenter.it/docs/sdk/sign-in-groups).
+
 ## Administrative app scopes, larger files and peers
 
 See the [SDK transport and account guide](https://github.com/Xarber/xcenter-id-sdk/blob/main/docs/ACCOUNT_AND_PEER_APIS.md) for calls in all supported SDK languages. Ask for `account_overview` or `account_manage` only if an administrator designated this registration as a trusted Administration app and the feature needs it. The user selects these under **Administrative App Permissions** and must explicitly confirm management access. Use scoped account APIs directly from the signed-in app. Account sign-in and new consent still use the supported issuer sign-in flow. Storage totals, public-profile visibility, and linked app access are the supported controls. Keep passwordless credentials and operator actions in X-Center ID.
@@ -72,6 +80,8 @@ Enable backups and a compatibility version in Developer Apps → Storage. With t
 The developer can limit backups to approved collection names or exact `collection/recordId` selections, and choose no files, all files, Browseable files, or Browseable + Editable files. Check the snapshot's `selection` before describing a restore to users. Restoring a filtered category updates only captured items.
 
 ## Encryption and ADP
+
+For service data use the official server SDK with a backend credential. The developer browser returns metadata and encrypted `.age` downloads, including for JSON. Never build an integration on management downloads or ship export identities to clients. Standard v1 access by a service or a user keeps its existing content and permission model.
 
 Production app data uses server-managed encryption. The protected-storage compatibility setting is a declaration. Production ADP and third-party protected-storage APIs are unavailable. Keep using standard records and files and follow [Encryption and ADP](https://id.xcenter.it/docs/encryption) for pilot status.
 

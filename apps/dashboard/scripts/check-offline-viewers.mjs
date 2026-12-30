@@ -254,7 +254,7 @@ async function exercise(model){
   await wait('offline banner again',()=>document.body?.innerText.includes('Offline ·'));
   (await row('book.xlsx')).click();
   (await row('people.csv')).click();
-  await wait('synced text offline',()=>[...(table()?.querySelectorAll('td')??[])].some(cell=>cell.textContent==='Cleo'));
+  await wait('latest online edit saved offline',()=>[...(table()?.querySelectorAll('td')??[])].some(cell=>cell.textContent==='Dee'));
 }
 
 const result=Promise.withResolvers();
@@ -280,9 +280,11 @@ server.listen(0,'127.0.0.1');
 await once(server,'listening');
 const profile=await mkdtemp(join(tmpdir(),'xid-offline-viewers-'));
 const chrome=spawn(process.env.CHROME_BIN??(process.platform==='darwin'?'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome':'google-chrome'),
-  ['--headless','--no-first-run','--window-size=1400,1000',...(process.getuid?.()===0?['--no-sandbox']:[]),'--disable-background-networking','--user-data-dir='+profile,
+  ['--headless','--no-first-run','--window-size=1400,1000',...(process.getuid?.()===0?['--no-sandbox']:[]),
+    ...(process.platform==='darwin'?['--use-mock-keychain']:[]),'--disable-background-networking','--user-data-dir='+profile,
     'http://127.0.0.1:'+server.address().port+'/files?folder=12345678-1234-4234-8234-123456789012'],{stdio:'ignore'});
 chrome.once('error',result.reject);
+chrome.once('exit',code=>result.reject(Error('Chrome quit before returning a result ('+code+')')));
 const timer=setTimeout(()=>result.reject(Error('Browser timeout')),55000);
 try{
   await result.promise;

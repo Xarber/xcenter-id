@@ -9,6 +9,7 @@ import {createAppApprovals} from './app-approval.mjs';
 import {createAccountApprovalRoute} from './account-approval.mjs';
 import {openProtectedVault} from './protected-vault.mjs';
 import {protectedVaultRoute} from './protected-vault-route.mjs';
+import {trustedAccess} from './trusted-access.mjs';
 import {validateSandbox} from './sandbox-config.mjs';
 import {createPeerJsGateway} from './peerjs-gateway.mjs';
 import {createAdminSearch} from './admin-search.mjs';
@@ -55,6 +56,7 @@ import { openMailStore } from './mail-store.mjs';
 import { createSamplePermissions } from './sample-permissions.mjs';
 import { createSamples } from './samples.mjs';
 import { createApiHandler, readJson } from './server.mjs';
+import {groupSettings} from './shared-sign-in.mjs';
 import { openRegistry } from './registry.mjs';
 import { openStore } from './store.mjs';
 import { createIdentityProvider } from './oidc.mjs';
@@ -83,6 +85,7 @@ let protectedVault;
 const approvals=createAppApprovals();
 const sourceAddress=requestAddress(process.env.AUTHNJS_TRUSTED_PROXY);
 const accounts = createAccounts({
+  approvals,
   directoryKey:emailDirectoryKey(mailConfig),
   sourceAddress,
   resolveMailRecipient:address=>mail?.resolveRecipient(address),
@@ -148,7 +151,7 @@ async function davAppPermissions(owner,client,kind){
 const davFriendLinks=configuration?openDavFriendLinks(join(state,'accounts.sqlite'),
   Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.dav-friends.v1',32))):null;
 const davFriendRoutes=davFriendLinks&&davAccounts&&friends&&createDavFriendRoutes({accounts,friends,
-  collections:davAccounts,transport:hostedDav.transport,links:davFriendLinks,
+  collections:davAccounts,transport:hostedDav.transport,links:davFriendLinks,contactChoices:hostedDav.contactChoices,
 });
 const davRoutes=davAccounts&&createDavRoutes({
   accounts,store:davAccounts,appPermissions:davAppPermissions,
@@ -212,20 +215,25 @@ const applicationData=configuration?openApplicationData({path:join(state,'app-da
   key:Buffer.from(hkdfSync('sha256',profileKey,'','xcenter.appdata.v1',32)),
   friends,trackingAccess:(token,scopes)=>provider?.fileAccess(token,scopes),
   trackingScopes:(owner,client)=>provider.trackingScopes(owner,client),
-  authenticate:token=>provider?.dataAccess(token,{native:true}),
+  authenticate:(token,{privateWrite=false}={})=>provider?.dataAccess(token,{native:true,privateWrite}),
   otherUsage:owner=>accountFiles.fileBytes(owner)+Object.values(otherStorage(owner,false)).reduce((sum,value)=>sum+value,0),
   notify:notifyAppChange,
 }):null;
-if(sandbox&&process.env.AUTHNJS_PROTECTED_VAULT_PILOT==='1'){
+// Enrolling a trusted device is separate from required database encryption.
+// Disabling new enrollment must never orphan an existing protected account.
+const enrollment=!sandbox&&process.env.XID_ADP_ENROLLMENT==='1';
+const vaultFile=join(state,'protected-vault.sqlite');
+if(sandbox?process.env.AUTHNJS_PROTECTED_VAULT_PILOT==='1':enrollment||existsSync(vaultFile)){
   protectedVault=openProtectedVault({
-    database:join(state,'protected-vault.sqlite'),issuer:origin,
+    database:vaultFile,issuer:origin,
     canProtectAppData:(owner,client)=>applicationData.canProtectAppData(owner,client),
     remaining:owner=>accounts.storageCapacity(owner)-accountFiles.fileBytes(owner)
       -Object.values(otherStorage(owner)).reduce((sum,value)=>sum+value,0),
   });
 }
-const vaultRoute=protectedVault&&protectedVaultRoute({vault:protectedVault,accounts,
-  authenticateApp:token=>provider?.dataAccess(token,{native:true})});
+const vaultRoute=sandbox?protectedVault&&protectedVaultRoute({vault:protectedVault,accounts,
+  authenticateApp:token=>provider?.dataAccess(token,{native:true})}):
+  trustedAccess({accounts,vault:protectedVault,enrollment,sourceAddress});
 if(applicationData)registry.attachStorage(join(state,'app-data.sqlite'));
 const configurationRoute=appConfiguration({accounts,registry,applicationData});
 provider = configuration ? createIdentityProvider({
@@ -327,6 +335,8 @@ const consentApi = provider && store ? createApiHandler({
 const oidcRoutes = /^\/(?:\.well-known\/openid-configuration|auth(?:\/[^/]+)?|device(?:\/[A-Za-z0-9_-]+)?|token|jwks|me|session\/end(?:\/[^/]+)?)$/;
 const serveDashboard=createDashboardAssets(root);
 
+const admitAccountPreview=minuteBudget({perSource:180,sources:4096});
+const admitAccountApply=minuteBudget({perSource:96,sources:4096});
 const admitDeviceVerification=minuteBudget({perSource:16,sources:2048});
 const developerLookupAttempts=new Map();
 const appFriendRoutes=provider&&friends&&createAppFriendRoutes({
@@ -468,6 +478,21 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     void peerSignaling(req,res,target).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
     return;
   }
+  if(path==='/account/sign-in-apply'&&provider?.applyAccount){
+    if(!admitAccountApply(sourceAddress(req)))return res.writeHead(429,{'Cache-Control':'no-store','Retry-After':'60'}).end();
+    void provider.applyAccount(req,res).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
+    return;
+  }
+  if(path==='/account/sign-in-preview'&&provider?.overview){
+    if(!admitAccountPreview(sourceAddress(req)))return res.writeHead(429,{'Cache-Control':'no-store','Retry-After':'60'}).end();
+    void provider.overview(req,res,target).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
+    return;
+  }
+  if(path==='/account/sign-in-groups'||path==='/account/developer/sign-in-groups'){
+    void groupSettings({req,res,accounts,registry,developer:path.includes('/developer/'),readJson})
+      .catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'}).end();});
+    return;
+  }
   const peerSettingsId=/^\/account\/developer\/apps\/([0-9a-f-]{36})\/peers$/.exec(path)?.[1];
   if(peerSettingsId){
     void peerSettings(req,res,peerSettingsId).catch(()=>{if(!res.headersSent)res.writeHead(503,{'Cache-Control':'no-store'});res.end();});
@@ -556,11 +581,16 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     const session=accounts.current(req);
     res.setHeader('Cache-Control','no-store');
     if(!session)return res.writeHead(401).end();
-    void hostedDav.portrait(session.owner,path.split('/').pop()).then(result=>{
+    void hostedDav.portrait(session.owner,path.split('/').pop(),res).then(result=>{
+      if(res.destroyed||res.writableEnded)return;
       if(accounts.current(req)?.owner!==session.owner)return res.writeHead(401).end();
       if(!result)return res.writeHead(404).end();
       res.writeHead(200,{'Content-Type':'application/json'}).end(JSON.stringify(result));
-    }).catch(()=>res.writeHead(422).end());
+    }).catch(error=>{
+      if(res.destroyed||res.writableEnded||res.headersSent)return;
+      if(error instanceof DirectoryBusy)return res.writeHead(429,{'Retry-After':'2'}).end();
+      res.writeHead(422).end();
+    });
     return;
   }
   async function sendDirectory(session,kind){
@@ -621,7 +651,7 @@ const accountServer=createServer({ requestTimeout: 15_000, headersTimeout: 10_00
     return;
   }
   if(davFriendRoutes&&(path==='/account/friends/contact-links'||/^\/account\/friends\/[0-9a-f-]{36}\/contact-link(?:\/[0-9a-f-]{36})?$/.test(path))){
-    void davFriendRoutes(req,res,path).catch(()=>{
+    void davFriendRoutes(req,res,path,target.searchParams.get('view')).catch(()=>{
       if(!res.headersSent)res.writeHead(500,{'Cache-Control':'no-store'});
       res.end();
     });

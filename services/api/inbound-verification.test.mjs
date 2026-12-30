@@ -5,7 +5,7 @@ import {generateKeyPairSync} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {dkimSign} from 'mailauth/lib/dkim/sign';
 import nodemailer from 'nodemailer';
 import {once} from 'node:events';

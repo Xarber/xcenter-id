@@ -7,7 +7,7 @@ import {mkdtempSync,writeFileSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../../fixtures/database.mjs';
 const api=process.argv[2], out=process.argv[3];
 const {openMailCredentials}=await import(join(api,'mail-credentials.mjs'));
 const {createHostedDav}=await import(join(api,'hosted-dav.mjs'));

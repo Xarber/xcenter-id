@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {DirectoryInput} from './DirectoryViewport';
 import {Ionicons} from '@expo/vector-icons';
 import {useMemo,useState} from 'react';
-import {Pressable,Switch,Text,TextInput,View} from 'react-native';
+import {Pressable,Switch,Text,View} from 'react-native';
 import {accountMessage as t,accountLocale} from './account-locale';
+import ListPages from './ListPages';
+import {useListPage} from './list-page';
 import EventTime from './EventTime';
 import ReminderCheck from './ReminderCheck';
+import type {DirectoryPalette} from './DirectoryToolbar';
 import CalendarSectionHeading from './CalendarSectionHeading';
 import {calendarDate,localDay} from './calendar-month';
 import {stamp} from './directory-event';
@@ -16,7 +20,7 @@ const accent='#7651cb';
 const fold=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLocaleLowerCase();
 type Editor={base?:Reminder;item:Reminder};
 type Props={
-  model:ReminderState;colors:{ink:string;muted:string;line:string};
+  model:ReminderState;colors:DirectoryPalette;
   day:Date;query:string;choose:(date:Date)=>void;editing:(open:boolean)=>void;
 };
 function dueLabel(item:Reminder,search:boolean){
@@ -36,17 +40,21 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
   const conflicts=pending.filter(m=>m.conflict);
   const [dated,other]=useMemo(()=>{
     const selected:Reminder[]=[],unscheduled:Reminder[]=[];
+    const stamps=new Map<Reminder,number>();
     for(const entry of items){
+      if(search&&!fold(entry.title+' '+(entry.notes??'')).includes(search))continue;
       const date=calendarDate(entry.due,entry.timeZone);
-      if(search){
-        if(fold(entry.title+' '+(entry.notes??'')).includes(search))selected.push(entry);
+      if(search||date&&localDay(date)===key){
+        selected.push(entry);
+        stamps.set(entry,Number(date??0));
       }else if(!date)unscheduled.push(entry);
-      else if(localDay(date)===key)selected.push(entry);
     }
-    const compare=(a:Reminder,b:Reminder)=>(+(calendarDate(a.due,a.timeZone)??0)-+(calendarDate(b.due,b.timeZone)??0))||
+    const compare=(a:Reminder,b:Reminder)=>(stamps.get(a)??0)-(stamps.get(b)??0)||
       a.title.localeCompare(b.title,accountLocale());
     return [selected.sort(compare),unscheduled.sort(compare)];
   },[items,key,search]);
+  const scheduledPages=useListPage(dated.length,search||key);
+  const undatedPages=useListPage(other.length);
   const title=t('todoHeading','Reminders'),cancel=t('cancel','Cancel'),remove=t('dirDelete','Delete');
   const disabled=saving||loading;
   const label=(r:Reminder)=>r.title||t('todoUntitled','Untitled reminder');
@@ -69,7 +77,7 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
     return <View key={item.id} style={{...row,gap:2,borderBottomWidth:1,borderColor:line}}>
       <ReminderCheck checked={checked} disabled={!!locked} label={label(item)} accent={accent} muted={muted}
         onPress={()=>void model.save({...item,completed:!checked},item)}/>
-      <Pressable accessibilityRole="button" accessibilityLabel={label(item)} disabled={saving}
+      <Pressable accessibilityRole="button" accessibilityLabel={label(item)} disabled={disabled}
         onPress={()=>open(item)} style={({pressed})=>({...row,opacity:pressed?0.65:1,flex:1,minWidth:0,minHeight:52,paddingVertical:8})}>
         <View style={{flex:1,minWidth:0,gap:3}}>
           <Text numberOfLines={2} style={{fontSize:16,fontWeight:'600',color:checked?muted:ink,
@@ -107,10 +115,10 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
     </View>;
     return <View style={{gap:12}}>
       {item.titleTruncated?<Text selectable style={{color:ink}}>{item.title}…</Text>:
-        <TextInput accessibilityLabel={name} placeholder={name} autoFocus={!base} placeholderTextColor={muted}
+        <DirectoryInput accessibilityLabel={name} placeholder={name} autoFocus={!base} placeholderTextColor={muted}
           style={input} editable={!saving} maxLength={256} value={item.title} onChangeText={value=>patch({title:value})}/>}
       {item.notesTruncated?<Text selectable style={{color:ink}}>{item.notes}…</Text>:
-        <TextInput accessibilityLabel={notes} placeholder={notes} placeholderTextColor={muted} style={{...input,minHeight:82,textAlignVertical:'top'}}
+        <DirectoryInput accessibilityLabel={notes} placeholder={notes} placeholderTextColor={muted} style={{...input,minHeight:82,textAlignVertical:'top'}}
           editable={!saving} multiline maxLength={2048} value={item.notes??''} onChangeText={value=>patch({notes:value})}/>}
       {item.scheduleLocked?<Text style={{color:muted}}>{dueLabel(item,true)}</Text>:<>
         <View style={{...row,minHeight:44}}><Ionicons name="calendar-outline" color={muted} size={19}/>
@@ -149,13 +157,17 @@ export default function CalendarReminders({model,colors,day,query,choose,editing
     </View>}
     {editor?renderEditor(editor):<>
       {!dated.length&&!loading&&!error&&<Text style={{color:muted}}>{search?t('noMatches','No results'):t('todoEmpty','No reminders on this day')}</Text>}
-      {dated.map(taskRow)}
+      {scheduledPages.total>10&&<ListPages state={scheduledPages} colors={colors} label={title}/>}
+      {dated.slice(scheduledPages.start,scheduledPages.end).map(taskRow)}
       {!!other.length&&<>
         <Pressable style={{...row,minHeight:44}} onPress={()=>expand(!undated)} accessibilityRole="button" accessibilityState={{expanded:undated}} {...{'aria-expanded':undated}}>
           <Ionicons name={undated?'chevron-down':'chevron-forward'} size={16} color={muted}/>
           <Text style={{color:muted,fontWeight:'600'}}>{t('todoUndated','No date')} · {other.length}</Text>
         </Pressable>
-        {undated&&other.map(taskRow)}
+        {undated&&<>
+          {undatedPages.total>10&&<ListPages state={undatedPages} colors={colors} label={t('todoUndated','No date')}/>}
+          {other.slice(undatedPages.start,undatedPages.end).map(taskRow)}
+        </>}
       </>}
       {pending.some(m=>!m.conflict)&&<Text accessibilityLiveRegion="polite" style={{color:muted}}>{t('todoPending','Waiting to sync')}</Text>}
       {conflicts.map(({item,mutation})=><View key={mutation.operation} style={{borderRadius:12,padding:12,gap:9,borderColor:line,borderWidth:1}}>

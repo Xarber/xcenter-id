@@ -67,3 +67,21 @@ The dashboard groups sharing separately. Enabling Notifications starts with one 
 Dashboard saves can include an optional top-level `photo` containing a cropped JPEG in base64, at most 45,000 characters and 262,144 decoded pixels. Omitting it preserves the photo. Sending null clears it. The API strips metadata, crops to 128 × 128 and stores a single encrypted image against the owner, source and item, charged to account storage. The current photo is visible to the owner and current friends with access to that item. App tokens and history responses receive no photo. The offline snapshot retains only the owner's items. Choose the camera icon when adding or editing an item to select a photo. Choosing **Use icon instead** removes the photo on save.
 
 The shared map and the list select the same detail panel. Item options include editing and confirmed removal for owners. Shared items are read-only. Rows without coordinates stay in the list. When offline, only the owner's saved details appear and the dashboard makes no map requests. On iOS the updated XIDItemMap module draws MapKit annotations and reports selection. Web, desktop and Android use the shared map with pan, zoom and fit controls. Pins at a shared location fan out in screen space on both map implementations. Their coordinates stay unchanged. Very crowded groups remain selectable in the list. App badges use the current registry artwork. The dashboard hides the secondary sharing and history controls until expanded.
+
+## Current readings and capacity
+
+A derived SQLite row per owner, item ID and source app counts readings and their encrypted payload bytes. History inserts, deletes and updates maintain the projection in the same transaction. On first open, an earlier database builds it from existing readings. Losing a trigger causes a rebuild on reopen. Photos can change independently and contribute their current size exactly once. Historical and rollback versions of the application keep writing the original tables.
+
+The projection supplies candidate IDs only. The reader fetches the latest original row using the owner, item and revision index, checks the current source app against the caller's grants, and authenticates the payload before returning it. No locations or plaintext are copied into the index. Polling seeks the last revision of each subscribed item. The 50-reading history pages and all SDK responses are unchanged.
+
+Run `node services/api/scripts/measure-tracked-history.mjs` to time quota and list requests for eight synthetic items and 50,000 readings. On an isolated, opened database copy, `node services/api/check-app-storage.mjs /path/to/copy/app-data.sqlite` compares the derived rows to original records in both directions. The read-only, pre-migration check accepts a completely absent old projection but rejects a partial one.
+
+### Account switches and saved settings
+
+Opening Settings reads `GET /account/tracked-items?view=notifications` once for the signed-in account. The server returns its owner ID, two explicit booleans in `preferences` (`friends` and `apps`) and the current public push key. A change posts `{owner, action:"account-alert", kind, enabled}` to that same view with the usual dashboard write checks. The response is the updated pair of switches. This route does not mark events as delivered. Normal map visits, notifications and generic app access keep their existing routes.
+
+A previous provider can return the full listing. Only a live response may supply its enabled event kinds. The saved Settings snapshot contains the owner and the two booleans only. Opening Settings never needs to retrieve friends, locations, notification counts or history from a current server. Until a fresh read succeeds, switches stay read-only. Missing values offer a retry when connected.
+
+### Incoming shares under load
+
+The dashboard uses an index on the recipient column of `tracked_shares` to fetch incoming candidates. Each request still resolves current friendships and requires both the original relationship ID and its sender before opening a location or photo. The server discards the lookup after the response. A user with no active friends needs no incoming query. Older databases add this index when tracking opens. Plan extra disk space and allow for the initial index build on a large database. No reading or permission is rewritten.

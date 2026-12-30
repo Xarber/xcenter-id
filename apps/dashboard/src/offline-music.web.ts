@@ -1,4 +1,4 @@
-import {maxListingBytes,webListing} from './listing-pages';
+import {isEditJournal,isEditPath,maxListingBytes,webListing} from './listing-pages';
 import {collectThumbnail,collectPreview,fitsSavedPreview,type SavedPreview} from './saved-preview';
 import {purgeDirectoryIndex,type OfflineDirectory} from './offline-file-index';
 import {api,webOffline} from './web-account';
@@ -10,7 +10,7 @@ export type OfflineTrack={
 import {checkLeases} from './offline-leases';
 import {markStaleCopies,downloadsUpdated} from './offline-copy-refresh';
 import {receiveDownload,requireDownloadSpace} from './offline-download';
-import {openBlocks,sealBlock} from './offline-blob.web';
+import {awaitDownloadStore,downloadStorage,openBlocks,sealBlock} from './offline-blob.web';
 const databaseName='xcenter-i-d-offline-music';
 type StoreKey={key:CryptoKey;epoch:string};
 type Vault={epoch:string;salt:Uint8Array<ArrayBuffer>;iv:Uint8Array<ArrayBuffer>;check:ArrayBuffer};
@@ -21,7 +21,7 @@ const offlineExpiryKey='xid.offline.session-expiry';
 let selection=0;
 let selectedOwner:string|undefined;
 type Packet={iv:Uint8Array<ArrayBuffer>;encrypted:ArrayBuffer};
-type Cipher={id:string;preview?:Packet}&(Packet|{blocks:Blob});
+type Cipher={id:string;preview?:Packet}&(Packet|{blocks:Blob|ArrayBuffer});
 type PrivateTrack=Pick<OfflineTrack,'id'|'owner'|'folder'|'previewBytes'|'rendered'>&{sealed:Packet;leaseExpiresAt:0};
 type StoredTrack=OfflineTrack|PrivateTrack;
 
@@ -47,7 +47,13 @@ function open(){
       }
       if(!db.objectStoreNames.contains('listings'))db.createObjectStore('listings').createIndex('owner','owner');
     };
-    dbTask=result(req).catch(error=>{dbTask=undefined;throw error;});
+    const task=result(req).then(db=>{
+      const release=()=>{if(dbTask===task)dbTask=undefined;};
+      db.onversionchange=()=>{release();db.close();};
+      db.onclose=release;
+      return db;
+    }).catch(error=>{if(dbTask===task)dbTask=undefined;throw error;});
+    dbTask=task;
   }
   return dbTask;
 }
@@ -69,22 +75,42 @@ function usableKey(owner:string,stored:StoredKey|undefined){
   return unlocked?.epoch===stored.epoch?unlocked:undefined;
 }
 
-async function keyFor(owner:string,create=false){
+// Collapse a burst of first writes into a single lookup/create. This is never
+// a long-lived key cache. Reads and final commits still check the stored epoch.
+let openingKey:{owner:string;generation:number;task:Promise<StoreKey|undefined>}|undefined;
+async function keyFor(owner:string,create=false):Promise<StoreKey|undefined>{
+  if(!create)return readOrCreateKey(owner);
+  const generation=selection;
+  if(openingKey?.owner===owner&&openingKey.generation===generation)return openingKey.task;
+  const task=readOrCreateKey(owner,generation);
+  openingKey={owner,generation,task};
+  try{return await task;}
+  finally{if(openingKey?.task===task)openingKey=undefined;}
+}
+async function readOrCreateKey(owner:string,generation?:number):Promise<StoreKey|undefined>{
   const stored=await storedKey(owner);
   const key=usableKey(owner,stored);
   if(stored&&!key)throw new Error('Unlock your previous downloads once in Settings to migrate them.');
-  if(key||!create)return key;
+  if(key||generation===undefined)return key;
+  const current=()=>generation===selection&&owner===selectedOwner&&!!offlineSessionExpiry(owner);
+  if(!current())return;
   const db=await open();
   const fresh={key:await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']),
     epoch:crypto.randomUUID()};
+  if(!current())return;
   try{
     const tx=db.transaction('keys','readwrite');
     const done=finished(tx);
     tx.objectStore('keys').add(fresh,owner);
     await done;
-    return fresh;
+    return current()?fresh:undefined;
   }catch{
-    return keyFor(owner);
+    // Another tab may have created it first. Never substitute an exportable
+    // key or overwrite a key that another window has already started using.
+    if(!current())return;
+    const existing=await keyFor(owner);
+    if(!existing)throw Error('This browser could not save the key for private offline storage.');
+    return existing;
   }
 }
 
@@ -192,34 +218,39 @@ export async function saveWebFileIndex(owner:string,listing:OfflineDirectory){
 }
 
 export async function saveWebDashboardRead(owner:string,id:string,value:unknown,expected?:string){
-  if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
+  const generation=selection;
+  const current=()=>selection===generation&&selectedOwner===owner&&!!offlineSessionExpiry(owner);
+  if(!current()||!id.startsWith(owner+'/'))return;
   const serialized=JSON.stringify(value);
-  const edits=['pending-edits-v1','pending-mail-drafts-v1','pending-contacts-v1','pending-calendar-v1'].some(name=>id===owner+'/outbox/'+name);
+  const edits=isEditPath(id.slice(owner.length+1));
   const listing=webListing(owner,id);
   if(!serialized||!edits&&serialized.length>(listing?maxListingBytes:1024*1024))return;
   const bytes=new TextEncoder().encode(serialized);
   if(listing&&bytes.length>maxListingBytes)throw Error('Offline listing is too large.');
   if(edits&&bytes.byteLength>8*1024*1024)throw Error('Offline draft storage is full.');
   const key=await keyFor(owner,true);
-  if(!key)return;
+  if(!key||!current())return;
   const iv=crypto.getRandomValues(new Uint8Array(12));
   const encrypted=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:listingAAD(id)},
     key.key,bytes);
   const db=await open();
-  if(selectedOwner!==owner||!offlineSessionExpiry(owner))return;
-  const tx=db.transaction('listings','readwrite');
+  if(!current())return;
+  const tx=db.transaction(['keys','listings'],'readwrite');
   const done=finished(tx);
   const table=tx.objectStore('listings');
-  // Compare inside the same transaction, including in browsers without Web Locks.
-  if(expected!==undefined){
-    const current=await result(table.get(id));
-    if(expected!==listingVersion(current)){
-      await done;
-      throw new CacheVersionConflict('Another window changed the offline draft. Reopen the file before saving.');
-    }
-  }
-  table.put({owner,encrypted,iv,epoch:key.epoch},id);
+  // Compare inside the same transaction, including in browsers without Web
+  // Locks. A concurrent clear must not resurrect stale encrypted records.
+  const lookup=tx.objectStore('keys').get(owner);
+  const before=expected===undefined?undefined:table.get(id);
+  let conflict=false,reset=false;
+  (before??lookup).onsuccess=()=>{
+    if(!current()||lookup.result?.epoch!==key.epoch){reset=true;return;}
+    if(before&&expected!==listingVersion(before.result)){conflict=true;return;}
+    table.put({owner,encrypted,iv,epoch:key.epoch},id);
+  };
   await done;
+  if(reset)throw Error('Offline storage was cleared.');
+  if(conflict)throw new CacheVersionConflict('Another window changed the offline draft. Reopen the file before saving.');
 }
 
 export async function readWebFileIndex(owner:string,folder:string|null){
@@ -231,20 +262,24 @@ function listingVersion(record?:{epoch:string;iv:Uint8Array}){
   return record?record.epoch+':'+record.iv.join('.'):'';
 }
 export async function readWebDashboardRead(owner:string,id:string,observe?:(version:string)=>void){
-  if(!offlineSessionExpiry(owner))return null;
+  const generation=selection;
+  if(!offlineSessionExpiry(owner)||!id.startsWith(owner+'/'))return null;
   const db=await open();
+  const tx=db.transaction(['listings','keys']);
   const [record,stored]=await Promise.all([
-    result(db.transaction('listings').objectStore('listings').get(id)),storedKey(owner)
+    result(tx.objectStore('listings').get(id)),result(tx.objectStore('keys').get(owner))
   ]);
   const key=usableKey(owner,stored);
+  if(selection!==generation||!offlineSessionExpiry(owner))return null;
   if(!record){observe?.('');return null;}
+  if(record.owner!==owner)return null;
   if(!key||record.epoch!==key.epoch){
     if(observe)throw Error('Offline drafts are locked.');
     return null;
   }
   observe?.(listingVersion(record));
   const bytes=await crypto.subtle.decrypt({name:'AES-GCM',iv:record.iv,additionalData:listingAAD(id)},key.key,record.encrypted);
-  if(!offlineSessionExpiry(owner))return null;
+  if(selection!==generation||!offlineSessionExpiry(owner))return null;
   return JSON.parse(new TextDecoder().decode(bytes)) as unknown;
 }
 
@@ -384,6 +419,7 @@ export async function removeOfflineTrack(owner:string,id:string){
 }
 
 export async function clearOfflineTracks(owner:string){
+  if(selectedOwner===owner)selection++;
   lockOfflineVault(owner);
   if(offlineVaultOwner()===owner){
     try{localStorage.removeItem(activeVaultKey);}catch{}
@@ -420,11 +456,15 @@ function safeDescriptor(value:any,owner:string,folder:string|null,id:string,stor
 export async function downloadOfflineTrack(owner:string,folder:string|null,id:string,signal:AbortSignal,
   progress:(received:number,size:number)=>void,storage:'music'|'file'='music'){
   const descriptor=safeDescriptor(await api('files/'+id+'?offlineDescriptor=2',undefined,'GET',signal),owner,folder,id,storage);
-  const key=await keyFor(owner,true);
-  if(!key)throw new Error('Could not open private offline storage.');
   if(!offlineSessionExpiry(owner))throw Error('Refresh this download while connected.');
-  const available=await navigator.storage?.estimate?.().catch(()=>undefined);
+  const available=await awaitDownloadStore(Promise.resolve(navigator.storage?.estimate?.()).catch(()=>undefined),signal,10000);
   requireDownloadSpace(descriptor.size,available?.quota===undefined?undefined:available.quota-(available.usage??0));
+  const db=await awaitDownloadStore(open(),signal,10000);
+  const format=await awaitDownloadStore(downloadStorage(db,descriptor.size),signal,10000);
+  const key=await awaitDownloadStore(keyFor(owner,true),signal,15000);
+  if(!key)throw new Error('Could not open private offline storage.');
+  signal.throwIfAborted();
+  if(!offlineSessionExpiry(owner)||descriptor.leaseExpiresAt<=Date.now())throw Error('Refresh this download while connected.');
   const response=await fetch('/account/files/'+id+(storage==='music'?'?media=1':''),{cache:'no-store',signal,redirect:'error'});
   const mime=storage==='file'?'application/octet-stream':response.headers.get('Content-Type')?.split(';')[0];
   if(!response.ok||!response.body||!mime||storage==='music'&&!mime.startsWith('audio/'))throw new Error('Could not download this file.');
@@ -434,7 +474,8 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
     if(!offlineSessionExpiry(owner)||descriptor.leaseExpiresAt<=Date.now())throw Error('Refresh this download while connected.');
     pieces.push(await sealBlock(key.key,shape,part,chunk));
   },progress);
-  const blocks=new Blob(pieces);
+  const sealed=new Blob(pieces);
+  const blocks=format==='binary'?await sealed.arrayBuffer():sealed;
   const rendered=await collectPreview(descriptor.previewKind,descriptor.name,
     query=>api('files/'+id+'?'+query,undefined,'GET',signal));
   const jpeg=folder?await collectThumbnail(descriptor.previewKind,
@@ -453,7 +494,6 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   let preview=previewData?{iv:previewIv,encrypted:await crypto.subtle.encrypt({
     name:'AES-GCM',iv:previewIv,additionalData:listingAAD(owner+'/preview/'+id+'/'+digest)
   },key.key,previewData)}:undefined;
-  const db=await open();
   const thumbnailId=owner+'/thumbnail/'+id;
   const thumbnailIv=crypto.getRandomValues(new Uint8Array(12));
   const thumbnail=jpeg?{owner,epoch:key.epoch,iv:thumbnailIv,encrypted:await crypto.subtle.encrypt({
@@ -466,9 +506,7 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
   let rejection='';
   lookup.onsuccess=()=>{
     if(lookup.result?.epoch!==key.epoch){rejection='Offline storage was cleared.';tx.abort();return;}
-    const list=records.index('owner').getAll(owner);
-    list.onsuccess=()=>{
-      const tracks=list.result as StoredTrack[];
+    const save=(tracks:StoredTrack[])=>{
       if(signal.aborted||!offlineSessionExpiry(owner)||track.leaseExpiresAt<=Date.now()){tx.abort();return;}
       if(previewData&&fitsSavedPreview(tracks,id,previewData.byteLength))track.previewBytes=previewData.byteLength;
       else{preview=undefined;track.rendered=false;}
@@ -477,11 +515,23 @@ export async function downloadOfflineTrack(owner:string,folder:string|null,id:st
       // Older dashboards treat the new format as expired, never as plaintext.
       const record:PrivateTrack={id,owner,folder,leaseExpiresAt:0,sealed:{iv,encrypted},
         previewBytes:track.previewBytes,rendered:track.rendered};
-      records.put(record,index(owner,id));
-      tx.objectStore('files').put({id,blocks,preview},index(owner,id));
+      try{
+        records.put(record,index(owner,id));
+        tx.objectStore('files').put({id,blocks,preview},index(owner,id));
+      }catch{
+        rejection='Could not save this download.';
+        tx.abort();
+      }
     };
+    // Photos and raw files have no rendered preview budget to total.
+    if(!previewData){save([]);return;}
+    const list=records.index('owner').getAll(owner);
+    list.onsuccess=()=>save(list.result);
   };
-  try{await done;}catch(error){throw new Error(rejection||(error instanceof Error?error.message:'Could not save this download.'));}
+  try{await awaitDownloadStore(done,signal,120000,tx);}catch(error){
+    signal.throwIfAborted();
+    throw new Error(rejection||(error instanceof Error?error.message:'Could not save this download.'));
+  }
   return track;
 }
 
@@ -522,19 +572,18 @@ export const offlineMusicSource=(owner:string,folder:string,id:string)=>offlineS
 export const offlineFileSource=(owner:string,folder:string|null,id:string)=>offlineSource(owner,folder,id,'file');
 
 export async function offlineMusicQueue(owner:string,folder:string,kind:'music'|'recordings'='music'){
-  return (await listOfflineTracks(owner)).filter(item=>item.folder===folder&&(kind==='music'?!item.storage:item.storage==='file')&&item.leaseExpiresAt>Date.now());
+  return (await listOfflineTracks(owner,folder)).filter(item=>(kind==='music'?!item.storage:item.storage==='file')&&item.leaseExpiresAt>Date.now());
 }
 
 export function webUploadStore(owner:string){
   const key=(id:string)=>owner+'/outbox/'+id;
   const revisions=new Map<string,string>();
-  const tracked=(id:string)=>['pending-edits-v1','pending-mail-drafts-v1','pending-reminders-v1','pending-contacts-v1','pending-calendar-v1'].includes(id);
   return {
     id:()=>crypto.randomUUID(),
-    get:(id:string)=>readWebDashboardRead(owner,key(id),tracked(id)?v=>{revisions.set(id,v);}:undefined),
+    get:(id:string)=>readWebDashboardRead(owner,key(id),isEditJournal(id)?v=>{revisions.set(id,v);}:undefined),
     put:(id:string,value:unknown)=>{
       const revision=revisions.get(id);
-      if(tracked(id)&&revision===undefined)throw Error('Open the offline drafts first.');
+      if(isEditJournal(id)&&revision===undefined)throw Error('Open the offline drafts first.');
       return saveWebDashboardRead(owner,key(id),value,revision);
     },
     async remove(id:string){

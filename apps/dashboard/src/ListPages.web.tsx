@@ -14,16 +14,16 @@ export default function ListPages({state,label}:{state:ListPage;label:string}){
     setDraft(null);
   }
   return <nav className="xc-list-pages" aria-label={formatAccountMessage('uiPaginationLabel',{name:label})}>
-    <span aria-live="polite">{state.start+1}–{state.end} of {state.total}</span>
+    <span aria-live="polite">{formatAccountMessage('uiPageRange',{start:state.start+1,end:state.end,total:state.total})}</span>
     <label>{accountMessage('uiPerPage',"Per page")} <select value={state.size} onChange={event=>state.setSize(Number(event.target.value) as PageSize)}>
       {pageSizes.map(size=><option key={size} value={size}>{size}</option>)}
     </select></label>
     <div className="xc-list-page-stepper">
       <button className="xc-button xc-secondary" type="button" aria-label={accountMessage('uiPreviousPage',"Previous page")} disabled={state.page<=1} onClick={()=>state.go(state.page-1)}><ChevronLeft size={17}/></button>
-      <label>{accountMessage('uiPage',"Page")} <input inputMode="numeric" value={draft??String(state.page)}
+      <label>{accountMessage('uiPage',"Page")} <input inputMode="numeric" aria-label={accountMessage('uiPageNumber','Page number')} value={draft??String(state.page)}
         maxLength={9} onChange={event=>setDraft(event.target.value)} onBlur={commit}
         onKeyDown={event=>{if(event.key==='Enter'){event.preventDefault();event.currentTarget.blur();}if(event.key==='Escape')setDraft(null);}}/></label>
-      <span>of {state.pages}</span>
+      <span>/ {state.pages}</span>
       <button className="xc-button xc-secondary" type="button" aria-label={accountMessage('uiNextPage',"Next page")} disabled={state.page>=state.pages} onClick={()=>state.go(state.page+1)}><ChevronRight size={17}/></button>
     </div>
   </nav>;

@@ -101,8 +101,9 @@ async function fixture(t){
     revision,
     certificate,
     privateKey,
+    releaseFeatures:[['storage','Files','Read saved documents offline.']],
     expoClient:{
-      name:'X-Center ID Test'
+      version:'1.0.0',name:'X-Center ID Test'
     }
   };
 
@@ -193,6 +194,9 @@ test('signed manifest and all assets verify',async t=>{
 
   const manifest=JSON.parse(bytes);
 
+  assert.deepEqual(manifest.extra.xcenterRelease,{
+    version:'1.0.0',features:f.options.releaseFeatures,bytes:launch.length+image.length
+  });
   assert.equal(manifest.id,f.published.id);
   assert.equal(manifest.runtimeVersion,runtime);
 
@@ -911,4 +915,34 @@ test('verified HEAD preserves exact mobile asset metadata',async t=>{
     Buffer.from(await get.arrayBuffer()),
     launch
   );
+});
+
+test('simultaneous app launches share verification and preserve each runtime, current ID and response format',async t=>{
+  const {request}=await fixture(t);
+  const current=await (await request()).json();
+  const results=await Promise.all(Array.from({length:64},async(_,i)=>{
+    const kind=i%5;
+    const response=await request(undefined,[
+      {'expo-current-update-id':current.id},
+      {'expo-channel-name':'other'},
+      {'expo-platform':'android'},
+      {accept:'multipart/mixed'},
+      {accept:'application/expo+json'}
+    ][kind]);
+    const text=await response.text();
+    if(response.status===503)return false;
+    assert.equal(response.status,kind<3?204:200);
+    if(kind<3)assert.equal(text,'');
+    if(kind===3){
+      assert.match(response.headers.get('content-type'),/^multipart\/mixed/);
+      assert.ok(text.includes(current.id));
+      assert.match(text,/expo-signature: /);
+    }
+    if(kind===4){
+      assert.ok(response.headers.get('expo-signature'));
+      assert.deepEqual(JSON.parse(text),current);
+    }
+    return true;
+  }));
+  assert.equal(results.filter(Boolean).length,64);
 });

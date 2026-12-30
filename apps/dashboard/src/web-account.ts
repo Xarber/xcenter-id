@@ -1,4 +1,4 @@
-import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -21,8 +21,7 @@ const directory=directoryCache();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
   const revision=messages.revision(),portraitRevision=portraits.revision();
   const directorySave=directory(path,method);
-  const cacheRead=(method==='GET'||method==='PUT'&&path.startsWith('connected-apps/'))&&canCacheDashboardRead(path)||
-    method==='POST'&&['file-container-preferences','calendar','reminders','contacts'].includes(path);
+  const cacheRead=cacheDashboardResponse(path,method);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
   if(webOffline()&&!probe){
     if(method!=='GET')throw new Error(requiresConnection());
@@ -122,12 +121,12 @@ export async function profilePhoto(file: File, dimension=256) {
 
 // Restrict optimistic rendering to the same allowlist as offline reads.
 // Never use a snapshot as the return value of an authorization check.
-export function previewDashboardReads(paths:string[],paint:(data:any[])=>void){
+export function previewDashboardReads(paths:string[],paint:(data:any[])=>void,expectedOwner?:string){
   let active=true;
   if(!webOffline()&&paths.every(path=>canCacheDashboardRead(path)||!!mailQuery(path))){
     void import('./offline-music.web').then(async cache=>{
       const owner=cache.offlineVaultOwner();
-      if(!owner)return;
+      if(!owner||expectedOwner&&owner!==expectedOwner)return;
       const rows=await Promise.all(paths.map(path=>path.startsWith('inbox?')?cache.readWebMailbox(owner,path):cache.readWebDashboardRead(owner,owner+'/screen/'+path)));
       if(active&&cache.offlineVaultOwner()===owner&&cache.offlineSessionExpiry(owner)&&rows.every(row=>row!=null))paint(rows);
     }).catch(()=>{});

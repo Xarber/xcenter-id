@@ -145,6 +145,14 @@ export function parseLyrics(value,format){
   return {lines,timing:lines.some(line=>line.tokens?.length)?'word':lines.some(line=>line.start!==null)?'line':'plain'};
 }
 
+const context=(owner,file,digest)=>Buffer.from(JSON.stringify(['xcenter.lyrics.v1',owner,file,digest]));
+
+// The offline copy tool and live writes must derive exactly the same lookup.
+export function lyricLookup(key){
+  const indexKey=hkdfSync('sha256',key,'','xcenter.lyrics.index.v1',32);
+  return (owner,file,digest)=>'v1:'+createHmac('sha256',indexKey).update(context(owner,file,digest)).digest('base64url');
+}
+
 export function openLyrics(db,key){
   db.exec(`CREATE TABLE IF NOT EXISTS imported_lyrics(
     owner TEXT NOT NULL,file TEXT NOT NULL REFERENCES user_files(id) ON DELETE CASCADE,
@@ -154,11 +162,9 @@ export function openLyrics(db,key){
   const save=db.prepare(`INSERT INTO imported_lyrics VALUES(?,?,?,?)
     ON CONFLICT(owner,file) DO UPDATE SET digest=excluded.digest,envelope=excluded.envelope`);
   const drop=db.prepare('DELETE FROM imported_lyrics WHERE owner=? AND file=?');
-  const context=(owner,file,digest)=>Buffer.from(JSON.stringify(['xcenter.lyrics.v1',owner,file,digest]));
   // Avoid linking recordings across accounts by a plaintext audio fingerprint.
   // Keep the original digest in the authenticated context, never in the index.
-  const indexKey=hkdfSync('sha256',key,'','xcenter.lyrics.index.v1',32);
-  const index=(owner,file,digest)=>'v1:'+createHmac('sha256',indexKey).update(context(owner,file,digest)).digest('base64url');
+  const index=lyricLookup(key);
   return {
     read(owner,file,digest){
       const row=select.get(owner,file);

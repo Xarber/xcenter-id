@@ -104,8 +104,8 @@ def collect(source, target, revision, version, run, attempt, jobs=None):
         "android-apk": "android-universal.apk",
         "android-aab": "android.aab",
     }.items():
-        directory = source / f"authnjs-{variant}-{revision}"
-        name = f"AuthNJS-v{version}-{suffix}"
+        directory = source / f"xcenter-id-{variant}-{revision}"
+        name = f"xcenter-id-v{version}-{suffix}"
         receipt = read(directory / "mobile-runtime-receipt.json")
         require_fields(receipt, {"revision": revision, "version": version, "artifact": name})
         if producers:
@@ -189,7 +189,7 @@ def verify(directory, metadata, repository):
     if {path.name for path in directory.iterdir()} != set(assets) | {"SHA256SUMS", "candidate.json"}:
         raise ValueError("Unexpected candidate files")
     native = {
-        f"AuthNJS-v{version}-{suffix}" for suffix in (
+        f"xcenter-id-v{version}-{suffix}" for suffix in (
             "ios-unsigned.ipa", "ios-simulator.app.zip", "android-universal.apk", "android.aab",
         )
     }

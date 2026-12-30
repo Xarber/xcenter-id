@@ -9,14 +9,23 @@ import {tmpdir,availableParallelism} from 'node:os';
 import {basename,dirname,resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
 import {setTimeout as delay} from 'node:timers/promises';
+import {largeRoutes,checkLargeResponse} from './large-account-capacity.mjs';
 const args=process.argv.slice(2);
 const smoke=args.includes('--smoke');
+const listing=args.find(a=>a.startsWith('--listing='));
+if(listing&&(args.filter(a=>a!=='--smoke').length!==1||!/^--listing=(legacy|indexed|uploaded|parallel)$/.test(listing)))
+  throw Error('Use --listing=legacy, --listing=indexed, --listing=uploaded or --listing=parallel, optionally with --smoke.');
+if(listing)args.splice(args.indexOf(listing),1,'dashboard');
 const check=args.includes('--check');
 const endurance=args.includes('--endurance');
 const soak=args.includes('--soak')||endurance;
 const only=args.filter(a=>!a.startsWith('--'));
 const accountCases=['profile','devices','switcher','activity','apps','records','edit','dashboard'];
 const cases=['dav','report','calendar','inbox','mailbox','search','files','write','mixed',...accountCases];
+const large=args.includes('--large-accounts');
+const bursts=args.includes('--bursts');
+if(bursts&&(!large||check))throw Error('Use --bursts with --large-accounts and without warmed-run --check.');
+if(large&&args.some(a=>!['--large-accounts','--smoke','--check','--stress','--bursts'].includes(a)))throw Error('Use --large-accounts alone or with --smoke, --stress, --bursts or --check.');
 const admin=args.includes('--admin');
 const transfers=args.includes('--transfers');
 const media=args.includes('--media');
@@ -32,17 +41,19 @@ if(pins&&args.some(a=>a!=='--pins'&&a!=='--smoke'))throw Error('Use --pins alone
 const directories=args.includes('--directories');
 if(directories&&args.some(a=>a!=='--directories'&&a!=='--smoke'))throw Error('Use --directories alone or with --smoke.');
 if(documents&&args.some(a=>a!=='--documents'&&a!=='--smoke'))throw Error('Use --documents alone or with --smoke.');
-if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'))throw Error('Use --media alone or with --smoke.');
+if(media&&args.some(a=>a!=='--media'&&a!=='--smoke'&&a!=='--check'))throw Error('Use --media alone or with --smoke or --check.');
 if(transfers&&args.some(a=>a!=='--transfers'&&a!=='--smoke'))throw Error('Use --transfers alone or with --smoke.');
-const sessionMode=permissions||pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
-if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--permissions','--check'].includes(a)))
-  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --pins, --app-records, --app-writes, --permissions, --soak or --endurance and optional scenarios '+cases.join(', '));
+const sessionMode=large||permissions||pins||directories||documents||media||transfers||admin||args.includes('--sessions')||only.some(name=>accountCases.includes(name));
+if(only.some(name=>!cases.includes(name))||args.some(a=>a.startsWith('--')&&!['--smoke','--stress','--sessions','--soak','--endurance','--admin','--transfers','--media','--documents','--directories','--pins','--app-records','--app-writes','--permissions','--large-accounts','--bursts','--check'].includes(a)))
+  throw Error('Use --check, --smoke, --stress, --sessions, --admin, --transfers, --media, --documents, --directories, --pins, --app-records, --app-writes, --permissions, --large-accounts, --soak or --endurance and optional scenarios '+cases.join(', '));
 if(check&&(smoke||admin||endurance||only.length))throw Error('Use --check with a complete series, optionally --sessions or --stress.');
 const budgets=JSON.parse(readFileSync(new URL('../../../config/performance-budgets.json',import.meta.url),'utf8')).api.isolatedCapacity;
 if(endurance&&(only.length!==1||['write','mixed'].includes(only[0])))throw Error('Choose a single non-growing workload such as dashboard for --endurance.');
-const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic'],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
+const child=fork(new URL('./capacity-fixture.mjs',import.meta.url),[smoke?'smoke':'full',sessionMode?'sessions':'basic',large?'large':permissions?'permissions':admin?'admin':directories?'directory':appRecords?'app-records':appWrites?'app-writes':'basic',bursts?'bursts':'steady',listing?.slice(10)??''],{execArgv:[],stdio:['ignore','ignore','inherit','ipc']});
 let work;
-const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160});
+const agent=new Agent({keepAlive:true,maxSockets:160,maxFreeSockets:160,timeout:3000});
+// Independent traffic should never queue behind the benchmark driver's pool.
+const probeAgent=large?new Agent({keepAlive:true,maxSockets:1,timeout:3000}):null;
 const messages=[],waiting=[];
 let exited;
 child.on('message',message=>{if(waiting.length)waiting.shift().resolve(message);else messages.push(message);});
@@ -69,21 +80,32 @@ try{
   work=(await receive()).work;
   const {root,users,runKey,dimensions}=await receive();
   assert.match(root,/^http:\/\/127\.0\.0\.1:\d+$/);
+  const {firstPage}=dimensions;
+  delete dimensions.firstPage;
   const meta={node:process.version,platform:process.platform,arch:process.arch,processors:availableParallelism(),
     fixture:dimensions,sessionMode,soakSeconds:soak?8:0,setupSeconds:round((Date.now()-issued)/1000),results:[]};
-  const recordRoutes=permissions?{
+  const recordRoutes=bursts?{treeAlbum:'/account/files',mailSearch:'/account/inbox?folder=INBOX&q=receipt',
+    mailSort:'/account/inbox?folder=INBOX&sort=subject'}:large?largeRoutes:permissions?{
     allGrants:'/account/app-data-permissions',singleGrant:'/account/app-data-permissions?client=app-19',
     sharingSources:'/account/app-storage/'+dimensions.registration,appFolders:'/account/files'
   }:appWrites?{serviceWrite:'/v1/apps/capacity/data/feed/',userWrite:'/v1/apps/capacity/data/personal/'}:{appPage:'/v1/apps/capacity/data/posts',appShared:'/v1/apps/capacity/data/letters',
     appPublic:'/public/apps/capacity/data/posts',appPoint:'/public/apps/capacity/data/posts/'+dimensions.publicSample};
-  if(permissions||appRecords||appWrites)Object.assign(paths,recordRoutes);
+  const grouped=large||permissions||appRecords||appWrites;
+  const scenarios=grouped?Object.keys(recordRoutes):only.length?only:
+    admin||transfers||media||documents||directories||pins?[]:sessionMode?accountCases:cases.filter(n=>!accountCases.includes(n));
+  if(grouped)Object.assign(paths,recordRoutes);
   const basic={dav:['PROPFIND',xml],report:['REPORT',report]};
   let number=0;
   async function send(name,i){
-    const type=workload(name,i),n=type==='sharingSources'||type==='appShared'||type==='userWrite'?0:(i+Math.floor(i/dimensions.active)*7)%dimensions.active;
+    const type=workload(name,i);
+    // Cover every owner for every route, even with 32 owners and a ten-route mix.
+    let n=listing?Math.floor(i/10)%dimensions.active:(i+Math.floor(i/dimensions.active)*7)%dimensions.active;
+    if(large)n=type==='devices'?users.length-1:i%dimensions.large.owners;
+    else if(['sharingSources','appShared','userWrite'].includes(type))n=0;
     const user=users[n];
     const headers={'x-fixture-user':String(n),'x-fixture-key':runKey};
     let method='GET',body,suffix='';
+    if(type==='treeLeaf'||type==='treeAlbum')suffix='?folder='+(type==='treeLeaf'?user.leaf:user.album);
     if(basic[type]){
       [method,body]=basic[type];
       headers.authorization=user.basic;headers.depth='1';headers['content-type']='application/xml';
@@ -102,7 +124,8 @@ try{
     }
     if(body)headers['content-length']=String(Buffer.byteLength(body));
     const received=await new Promise((resolve,reject)=>{
-      const req=request(root+paths[type]+suffix,{method,headers,agent},res=>{
+      const connection=large&&type==='devices'?probeAgent:agent;
+      const req=request(root+paths[type]+suffix,{method,headers,agent:connection},res=>{
         let text='';
         res.setEncoding('utf8');
         res.on('data',chunk=>{text+=chunk;});
@@ -119,6 +142,7 @@ try{
     if(type==='report')assert.equal(text.split('SUMMARY:'+user.username+' appointment ').length-1,dimensions.events);
     if(!basic[type]){
       const data=JSON.parse(text);
+      if(large&&type!=='devices')checkLargeResponse(type,user,data,dimensions);
       if(type==='allGrants'||type==='singleGrant'){
         assert.equal(data.permissions.length,type==='singleGrant'?4:16);
         assert.ok(data.permissions.every(p=>p.enabled===(n%2===0)&&p.linked&&p.destinationIcon&&p.sourceIcon&&
@@ -144,9 +168,9 @@ try{
       }
       if(type==='appPublic'||type==='appShared'){
         assert.equal(data.records.length,100);
-        assert.equal(!!data.nextCursor,type==='appShared'||dimensions.accounts>1000);
+        assert.equal(data.nextCursor,type==='appShared'||dimensions.accounts>1000?firstPage[type].at(-1):null);
         assert.ok(data.records.every((r,i)=>r.public===(type==='appPublic')&&r.data.writer==='external'&&
-          (type!=='appShared'||r.shared===true)&&(!i||r.id>data.records[i-1].id)));
+          (type!=='appShared'||r.shared===true)&&r.id===firstPage[type][i]));
       }
       if(type==='appPoint')assert.ok(data.public&&data.id===dimensions.publicSample&&data.data.writer==='external');
       if(type==='profile'){
@@ -172,9 +196,20 @@ try{
     let issued=0,bytes=0;
     const samples=[];
     counters.clear();
-    if(record)await signal('start');
+    if(record)await signal(bursts&&name.startsWith('mail')?'burst':'start');
     const start=performance.now();
-    await Promise.all(Array.from({length:concurrency},async()=>{
+    let done=false,elapsed;
+    const pulses=[];
+    const watch=async()=>{
+      while(!done){
+        await delay(5);
+        if(done)break;
+        const before=performance.now();
+        await send('devices',0);
+        pulses.push(performance.now()-before);
+      }
+    };
+    const load=Promise.all(Array.from({length:concurrency},async()=>{
       while(soak&&record?performance.now()-start<8000:issued<size){
         const i=issued++,began=performance.now();
         try{
@@ -188,8 +223,8 @@ try{
         }
         samples.push(performance.now()-began);
       }
-    }));
-    const elapsed=performance.now()-start;
+    })).finally(()=>{done=true;elapsed=performance.now()-start;});
+    await Promise.all([load,large&&record?watch():null]);
     if(!record)return;
     const resources=await signal('measure');
     if(appWrites)assert.ok(bytes>=samples.length*100,'Missing response bytes');
@@ -197,6 +232,7 @@ try{
     const pct=p=>samples.length?round(samples[Math.ceil(p*samples.length)-1]):null;
     const result={name,concurrency,requests:issued,errors:issued-samples.length,failures:Object.fromEntries(counters),
       rps:round(samples.length*1000/elapsed),p50:pct(.50),p95:pct(.95),p99:pct(.99),elapsedMs:round(elapsed),receivedBytes:bytes,...resources};
+    if(large)Object.assign(result,{otherReads:pulses.length,maxOtherReadMs:pulses.length?round(Math.max(...pulses)):null});
     meta.results.push(result);
     console.error(name,concurrency,'rps',result.rps,'p95',result.p95,'errors',result.errors,'rss',result.rssMiB);
     if(result.rssMiB>budgets.maxResidentMiB)throw Error('Fixture memory limit reached.');
@@ -254,10 +290,25 @@ try{
       console.error(result.name,result.elapsedMs,'ms',result.concurrentReads,'reads max',result.maxReadMs);
     }
   }
-  for(const name of (permissions||appRecords||appWrites?Object.keys(recordRoutes):only.length?only:admin||transfers||media||documents||directories||pins?[]:sessionMode?accountCases:cases.filter(name=>!accountCases.includes(name)))){
+  for(const name of scenarios){
+    if(listing){
+      for(let pass=0;pass<3;pass++){
+        await run(name,smoke?8:128,dimensions.active*20,true);
+        const result=meta.results.at(-1);
+        result.pass=pass+1;
+        assert.equal(result.indexedFiles,dimensions.files*dimensions.active);
+      }
+      continue;
+    }
+    if(large)agent.destroy();
+    if(bursts){
+      const size=smoke?8:args.includes('--stress')?128:32;
+      await run(name,size,size,true);
+      continue;
+    }
     await run(name,4,dimensions.active,false);
     for(const level of endurance?Array(10).fill(64):smoke?[1,8]:args.includes('--stress')?[1,8,32,64,128]:[1,8,32]){
-      const size=smoke?16:permissions||appRecords||appWrites?96:Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
+      const size=smoke?16:grouped?Math.max(96,level*3):Math.max(level*4,['mailbox','search','report','dav'].includes(name)?128:256);
       if(soak)await run(name,level,level*2,false);
       await run(name,level,size,true);
     }
@@ -265,8 +316,10 @@ try{
   if(check){
     const evaluated=meta.results.filter(r=>r.concurrency===budgets.concurrency);
     const violations=evaluated.filter(r=>r.errors>budgets.maximumErrors||!Number.isFinite(r.p95)||
-      !(r.p95<=budgets.maxP95Ms[r.name])||r.rps<(budgets.minRequestsPerSecond[r.name]??0));
-    const expected=permissions||appRecords||appWrites?Object.keys(recordRoutes):sessionMode?accountCases:cases.filter(n=>!accountCases.includes(n));
+      !(r.p95<=budgets.maxP95Ms[r.name])||
+      (large&&(!Number.isFinite(r.maxOtherReadMs)||r.maxOtherReadMs>budgets.maxOtherReadMs))||
+      r.rps<(budgets.minRequestsPerSecond[r.name]??0));
+    const expected=media?['photoOverlap','photoGrid','photoReopen','photoFull']:scenarios;
     assert.deepEqual(evaluated.map(r=>r.name).sort(),[...expected].sort(),'Missing or duplicate capacity measurements.');
     meta.budget={concurrency:budgets.concurrency,assessed:evaluated.length,violations:violations.map(r=>r.name)};
     if(violations.length){
@@ -277,6 +330,7 @@ try{
   console.log(JSON.stringify(meta,null,2));
 }finally{
   agent.destroy();
+  probeAgent?.destroy();
   if(child.exitCode===null&&!child.signalCode){
     const exit=once(child,'exit');
     if(child.connected)child.send('stop');else child.kill();

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // A private fixture for measure-capacity. No external credentials, accounts or databases.
-import {createCipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
+import {createCipheriv,createHash,randomBytes} from 'node:crypto';
 import {join} from 'node:path';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from '../fixtures/database.mjs';
 import {openApplicationData} from '../application-data.mjs';
+import {openRecordNames,publicRecordAddress} from '../app-record-names.mjs';
 import {openRegistry} from '../registry.mjs';
 
 export function appRecordFixture({work,users,dimensions,writes}){
@@ -16,9 +17,14 @@ export function appRecordFixture({work,users,dimensions,writes}){
   const tokens=[...credentials.keys()];
   const path=join(work,'app.sqlite'),key=randomBytes(32);
   const service='xid-db-'+randomBytes(32).toString('base64url');
-  const data=openApplicationData({path,key,registry,accounts:{available:()=>true,storageCapacity:()=>1024**3},authenticate:t=>credentials.get(t)});
+  const data=openApplicationData({path,key,registry,accounts:{available:()=>true,storageCapacity:()=>1024**3},authenticate:(t,{privateWrite=false}={})=>{
+    const identity=credentials.get(t);
+    return identity&&privateWrite?{...identity,currentForCommit:()=>credentials.get(t)===identity}:identity;
+  }});
   const db=new DatabaseSync(path);
   const add=fixtureWriter(db,key,client);
+  const names=openRecordNames(db,key);
+  const expected={appPublic:[],appShared:[]};
   dimensions.inboxShares=dimensions.accounts/5;
   db.exec('BEGIN IMMEDIATE');
   if(writes){
@@ -33,13 +39,27 @@ export function appRecordFixture({work,users,dimensions,writes}){
     const owner='author-'+i;
     const address=add(owner,'posts','post',Number(i%10===0),null,'external');
     if(i===0)dimensions.publicSample=address;
-    if(i<dimensions.inboxShares)add(owner,'letters','post',0,users[0].owner,'external');
+    if(i%10===0)expected.appPublic.push([names.address(client,'posts',address),address]);
+    if(i<dimensions.inboxShares){
+      const letter=add(owner,'letters','post',0,users[0].owner,'external');
+      expected.appShared.push([names.address(client,'letters',letter),letter]);
+    }
   }
   if(!writes)for(const [index,u] of users.entries()){
     const recipient=users[(index+1)%users.length];
     for(let i=0;i<40;i++)add(u.owner,'posts','post-'+i,0,i<10?recipient.owner:null,u.username);
   }
   db.exec('COMMIT');
+  if(!writes){
+    // Establish the exact expected first page independently of the SQL
+    // queries, including its order. Never return the lookup tokens.
+    dimensions.firstPage={};
+    for(const [name,rows] of Object.entries(expected)){
+      rows.sort(([a],[b])=>a<b?-1:a>b?1:0);
+      dimensions.firstPage[name]=rows.slice(0,100).map(row=>row[1]);
+      rows.length=0;
+    }
+  }
   db.close();
   return {
     respond(req,res,url,index){
@@ -51,18 +71,20 @@ export function appRecordFixture({work,users,dimensions,writes}){
 }
 
 export function fixtureWriter(db,key,client){
-  const put=db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?)');
+  const names=openRecordNames(db,key);
+  const put=db.prepare(`INSERT INTO app_records VALUES(?,?,?,?,?,?,?,?,?,?${names.extraPlaceholder})`);
   const share=db.prepare('INSERT INTO app_readers VALUES(?,?,?,?,?)');
   function add(owner,collection,id,visible,recipient,writer){
-    const address=createHmac('sha256',key).update(JSON.stringify([client,owner])).digest('hex').slice(0,24)+'_'+id;
+    const address=publicRecordAddress(key,client,owner,id);
+    const stored=names.pack({client,owner,collection,id});
     const readers=JSON.stringify(recipient?[recipient]:[]),nonce=randomBytes(12);
     const plain=Buffer.from(JSON.stringify({writer,id,note:'capacity '.repeat(20)}));
     const cipher=createCipheriv('aes-256-gcm',key,nonce);
     cipher.setAAD(Buffer.from(JSON.stringify(['xcenter.appdata.v1',client,owner,collection,id,1,visible,readers])));
     const encrypted=Buffer.concat([cipher.update(plain),cipher.final()]);
-    put.run(client,owner,collection,id,address,readers,visible,1,plain.length+1024+(recipient?256:0),
-      Buffer.concat([nonce,cipher.getAuthTag(),encrypted]));
-    if(recipient)share.run(client,owner,collection,id,recipient);
+    put.run(client,owner,stored.collection,stored.id,stored.public_key,readers,visible,1,plain.length+1024+(recipient?256:0),
+      Buffer.concat([nonce,cipher.getAuthTag(),encrypted]),...names.labelValues(stored));
+    if(recipient)share.run(client,owner,stored.collection,stored.id,recipient);
     return address;
   }
   return add;

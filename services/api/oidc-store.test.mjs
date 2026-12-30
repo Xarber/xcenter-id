@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { openOidcStore } from './oidc-store.mjs';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -56,4 +56,29 @@ test('only one concurrent consumer claims a refresh token and replay identifies 
   const rejected=attempts.find(result=>result.status==='rejected');
   assert.equal(rejected.reason.code,'already_consumed');
   assert.equal(rejected.reason.grantId,'fixture-grant');
+});
+
+test('a same-turn storage guard stops on local writes, other connections and the next token clock tick',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'grant-check-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const path=join(dir,'fixture.sqlite');
+  const key=Buffer.alloc(32,43);
+  const Adapter=openOidcStore(path,key);
+  const Other=openOidcStore(path,key);
+  const local=new Adapter('Grant'),remote=new Other('Grant');
+  await local.upsert('g',{scope:'app_data'},60);
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  const before=Adapter.unchangedThisSecond();
+  assert.equal(before(),true);
+  await remote.destroy('g');
+  assert.equal(before(),false);
+  const deleted=Adapter.unchangedThisSecond();
+  assert.equal(deleted(),true);
+  await local.upsert('g',{scope:'app_data'},60);
+  assert.equal(deleted(),false);
+  const active=Adapter.unchangedThisSecond();
+  assert.equal(active(),true);
+  Date.now.mock.mockImplementation(()=>now+1000);
+  assert.equal(active(),false);
 });

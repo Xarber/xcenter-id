@@ -1,8 +1,9 @@
 // The pilot stores only ciphertext. The account credential cannot decrypt or approve device keys.
 import {createHash,createPublicKey,randomBytes,verify} from 'node:crypto';
 import {stagedRotation} from './staged-rotation.mjs';
+import {protectedDocuments} from './protected-documents.mjs';
 import {protectedBroker} from './protected-broker.mjs';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 
 const identifier=/^[A-Za-z0-9_-]{1,100}$/;
 const envelopeSize=96*1024;
@@ -107,9 +108,12 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
   }
   const staged=stagedRotation({db,query,now,issuer,transaction,activate,signer,vault,usage,namespaceAllowed,validAuthority,
     publicKey,validEnvelope,bytes,matchesSignature,requestId,envelopeSize});
+  const documents=protectedDocuments({db,query,now,issuer,transaction,vault,signer,matchesSignature,validEnvelope,remaining,envelopeSize});
   const broker=protectedBroker({db,query,issuer,now,vault,signer,requestId,namespaceAllowed,matchesSignature});
   return {
     staged,
+    document:documents.access,
+    clearDocuments:documents.clear,
     broker(owner,session,client,action,input){return broker(owner,session,client,action,input,this);},
     unlink(owner,client){
       if(typeof client!=='string'||!identifier.test(client)||['private','device-root'].includes(client))return;
@@ -268,6 +272,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       const key=signer(owner,device);
       const current=vault(owner);
       if(!key||!current||!namespaceAllowed(owner,namespace)||typeof id!=='string'||!identifier.test(id)||
+        namespace==='private'&&/^(doc|blk)_/.test(id)||
         !Number.isSafeInteger(revision)||revision<1||!validEnvelope(envelope,envelopeSize)||
         !matchesSignature(key,signature,['xcenter-protected-v1','object write',issuer,current.vault,namespace,id,
           String(revision),envelope.iv,envelope.data]))return false;
@@ -287,7 +292,7 @@ export function openProtectedVault({database,issuer,canProtectAppData,remaining=
       const row=query('SELECT revision,envelope FROM protected_objects WHERE owner=? AND namespace=? AND id=?').get(owner,namespace,id);
       return row?{revision:row.revision,envelope:JSON.parse(row.envelope),sha256:createHash('sha256').update(row.envelope).digest('hex')}:null;
     },
-    usage:owner=>usage.get(owner).bytes,
+    usage:owner=>usage.get(owner).bytes+documents.reserved(owner),
     removeOwner:owner=>query('DELETE FROM protected_vaults WHERE owner=?').run(owner),
     close:()=>db.close(),
   };

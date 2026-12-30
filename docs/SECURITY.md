@@ -1,5 +1,8 @@
 # Security findings and storage design
 
+[Required server-managed encryption](operations/ENCRYPTED_STORAGE.md) covers persistent database pages, indexes and new backups in the current source, independently of optional client protection. Historical plaintext findings below remain relevant to old copies and to what a running server can see. Check the [release record](ACTIVE_TASKS.md) for deployment evidence.
+
+
 The static review covered the legacy file save, upload, move, remove, list and download handlers, shared permissions, session lookup and encryption helpers. Historical keys and account records were left in place. No legacy endpoint was exercised.
 
 | Finding | Evidence and impact | Current protection |
@@ -18,6 +21,20 @@ Advanced Data Protection is an opt-in design with a separately gated pilot. Prod
 The legacy code and pages are retained in Git history. Treat private historical backups as restricted material. Before a live migration, determine whether any historical key, session, account record or archive remains sensitive or in use. The account artifact provenance and exploitability of the original handlers were not established by this review.
 
 ## Native and app-link trust boundaries
+
+### Device approval for the first-party mobile dashboard
+
+The mobile app can show a QR code without opening a browser. The app creates a fresh 32-byte verifier in memory and sends its SHA-256 challenge to `POST /account/native/qr`. The start response contains a three-minute approval image, six-digit lookup code and private request handle. The image contains only the provider approval URL. Never log the body or persist a verifier, handle, image, code or poll response. The relative device review URL is resolved inside the issuer.
+
+An authenticated second device must explicitly approve the request. Scanning the image, entering the code or viewing the review has no sign-in effect. A poll needs both the request handle and the verifier. On completion the server removes the pending request, checks the approving account and session again, then issues an independent session for the initiating app. Device approval alone does not count as a recent passkey for sensitive operations. The older browser handoff follows the same rule.
+
+The endpoint rejects requests with browser cookies, an Origin or a bearer token. A native header alone conveys no authority. The requester still needs proof of initiation and a separate account decision. Rate and size limits apply. Leaving the screen cancels a pending request when possible. A server restart, timed-out challenge or broken connection during redemption requires starting again. Reviewers should decline codes they did not request. QR sharing does not prevent deliberate social engineering, and storage of a session after approval still depends on the device's protected storage.
+
+This account sign-in is separate from delegated app authorization. Third-party apps must use the registered client flows. Interactive passkey sign-in and enrollment continue through the system authentication session and the issuer's WebAuthn origin.
+
+### Credential handling
+
+React may include sibling keys in developer diagnostics. An isolated iOS 18.6 development run showed a synthetic credential in a duplicate-key warning after sign-in. The native app now gives sharing and tab trees distinct names with an in-memory counter. It advances on credential changes, including logout, so repeated account refreshes preserve navigation while switches discard the old tree. Nested views inherit this boundary. Never derive UI keys from credentials. Treat any collected affected development logs as sensitive and revoke a session if its key was exposed. No production log exposure was established.
 
 Browser account cookies and device bearer sessions use separate credential handling. The app receives a browser handoff only after approval on X-Center ID. An intercepted handoff code cannot be exchanged without the app verifier, and the exchange requires the same state. The code expires after one minute. Native sessions retain the original browser session expiration and can be revoked in Devices. The app stores its session in device-only SecureStore. Email codes are generated with system randomness, stored as keyed digests, rate-limited, expire after five minutes and can only be used once in the originating channel. Temporary account sign-in code and native handoff requests never grant a third-party app account-management privileges. Username lookup intentionally reports whether the requested identifier exists.
 
@@ -96,11 +113,13 @@ The server still needs owner and client identifiers for authorization. Legacy re
 
 ## Serving concurrent reads
 
-Treat cache state as derived data. A stale access decision, moved file, manipulated cache entry or retained mail preview could disclose information. [Internet Account checks](MAIL.md#internet-account-client-bursts) revalidate live database state, bound native work and never cache a denial. Mail previews authenticate the current envelope before matching the message ID and hash. [Server file listings](API.md#encrypted-server-side-file-listings) bind each projected entry to its account and membership. SQLite triggers invalidate changes atomically. No offline or application grants are extended. Replayed ciphertext from a fully compromised database and compromise of a running process remain outside the protection of a server-managed key. Recovery from database rollback requires the operations backup policy.
+Treat cache state as derived data. A stale access decision, moved file, manipulated cache entry or retained mail preview could disclose information. [Internet Account checks](MAIL.md#internet-account-client-bursts) revalidate live database state, bound native work and never cache a denial. [Mailbox paging](MAIL.md#mailbox-storage-and-paging) authenticates message content on a cold read. A short-lived encrypted batch can be reused only for the same owner, ordered IDs and database content revision. Delivery, replacement and deletion change that revision transactionally. Each page rechecks the session and excludes sender trust, folders and flags from cached data. [Server file listings](API.md#encrypted-server-side-file-listings) bind each projected entry to its account and membership. SQLite triggers invalidate changes atomically. No offline or application grants are extended. Replayed ciphertext from a fully compromised database and compromise of a running process remain outside the protection of a server-managed key. Recovery from database rollback requires the operations backup policy.
 
 The dashboard looks up sessions, addresses and passkey labels through owner indexes. It uses one set of verified addresses to build a single profile response. Sign-in, switching, account administration and address changes check current database rows again. A locked session can access the restricted flow, while a deleted account cannot appear in the switcher. `admin-accounts.test.mjs` changes these conditions between requests and checks the SQLite query plans, including expiry cleanup and its cascading device and confirmation lookups.
 
-Run `internet-credential-work.test.mjs`, `mail-inventory.test.mjs`, `user-file-index.test.mjs` and `file-digests.test.mjs` in the API suite. They include concurrent revocation, overload, projection substitution, item removal and protected-folder move scenarios. They exercise synthetic accounts only.
+The shared `sealed-batches.mjs` reader gives Files and Mail independent budgets and random process keys. It binds each encrypted group to its scope, owner and input digest. A failed authentication is a cache miss. The source index remains independently authenticated. Cached file groups exclude secure trees, favorite state and request-specific privileges.
+
+Run `sealed-batches.test.mjs`, `internet-credential-work.test.mjs`, `mail-inventory.test.mjs`, `mail-preview-batches.test.mjs`, `user-file-index.test.mjs` and `file-digests.test.mjs` in the API suite. They include concurrent revocation, overload, projection substitution, item removal and protected-folder move scenarios. They exercise synthetic accounts only.
 
 ### Expiry and reclamation
 
@@ -121,3 +140,17 @@ Fresh databases and [staged replacements](ADVANCED_DATA_PROTECTION.md#authorizat
 ### Media processing
 
 Account and app-container media requests share a bounded process-local [render queue](reports/capacity-2026-12-26.md#gallery-bursts-and-fair-scheduling). Data stays scoped to the requesting account. The server checks authorization and source state after waiting and before returning a result. Render capacity is independent of upload quota. The queue retains no decrypted preview after a request completes. Temporary decoder work directories still need isolated storage at deployment.
+
+Ordinary dashboard grid thumbnails can share one decode per account, file, encrypted revision, parent and renderer. The server rechecks the dashboard session, source bytes, folder membership, library kind and folder protection before responding, even after a cache hit. Neither the digest nor joining a render grants access. Removing an account cancels its pending work and evicts its results. Concurrent readers have count and retained-input limits in addition to the render queue. If the last viewer leaves, queued work is withdrawn and in-progress results are discarded.
+
+Only small renditions enter an encrypted process-local window with a random ephemeral key, up to 30 seconds, 512 entries or 8 MiB of sealed values. Responses retain `Cache-Control: no-store`. Full previews and protected folders always use independent renders. The window does not protect against a compromised running process. This optimization does not apply to delegated apps, Finder or shared links.
+
+### Queued personal record writes
+
+A permission change between request parsing and commit must not let an old app token authorize a new write. Only private values up to 16 KiB with no current or previous recipient or public flag qualify for grouping. For each request, capture SQLite local changes and external data version before the second provider lookup. Check both again within the same clock second, together with current registration, app access, account access, the exact linked grant and the absence of an address requirement. A change discards the decision and forces a new provider lookup outside the transaction before an individual write. No bearer value or grant decision is cached across requests. Keep the provider store on the same connection for the lifetime of the check. Adding an authorization source requires checking it at commit or excluding those grants from grouping.
+
+Each job checks disk, revision and current total usage, including prior changes in the group. A failed commit rejects the whole group. Individual failures roll back to their own savepoint. Tests cover token expiry boundaries, both database connections, revocation after admission, mixed owners, conflicts and failures. The per-request checks assume one active API writer across the account and grant stores as in the deployment procedure. They do not provide distributed transactions across independent databases.
+
+### Returning to a linked app
+
+See [Account Overview trust boundaries](SIGN_IN_GROUPS.md#issuer-protocol-for-account-overview). Keep the device reference distinct from the private installation proof, and restrict framing to the checked parent of the suggestion page. Both routes are rate limited and uncached. Only the issuer frame uses a browser cookie for discovery. The apply route requires an independent tap receipt. The ordinary authorization and sign-in pages remain unframeable. A product can resume only a current client-specific grant. Never send a new permission, inactive account or stale tap through that fast path.

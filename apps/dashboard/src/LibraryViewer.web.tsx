@@ -21,7 +21,7 @@ import {useWebAudio,useWebAudioState} from './web-audio-context.web';
 import {offlineDownloadState} from './offline-download-state';
 import type {FileViewMemory} from './file-view-memory';
 
-import LibraryThumbnail from './LibraryThumbnail';
+import LibraryThumbnail from './thumbnail-viewport.web';
 import type {OfflineViewerSource} from './offline-viewer.web';
 export type LibraryEntry={id:string;name:string;size:number;sha256?:string;favorite?:boolean;writable?:boolean};
 
@@ -199,8 +199,7 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
     return favoriteOverrides[item.id]??!!item.favorite;
   }
 
-  const downloaded=new Map((offlineDownloads?.tracks??[]).map(track=>[track.id,track]));
-  const downloadState=(item:LibraryEntry)=>offlineDownloadState(downloaded.get(item.id),item);
+  const downloadState=(item:LibraryEntry)=>offlineDownloadState(offlineDownloads?.byId.get(item.id),item);
   const visibleItems=libraryFavorites&&favoritesOnly&&!selection?items.filter(isFavorite):items;
 
   useEffect(()=>{
@@ -700,11 +699,14 @@ export default function LibraryViewer({onOfficeCopy,standalone=false,kind,items,
               <ChevronRight size={18} aria-hidden="true"/>
 
             </>:<>
-              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={viewerRead}/>
-              <strong>{item.name}</strong><DownloadMark downloads={offlineDownloads} file={item}/>
-              <small>{formatBytes(item.size)}
-                {libraryFavorites&&isFavorite(item)?' · '+accountMessage('lvFavorite','Favorite'):''}
-              </small>
+              <LibraryThumbnail path={!standalone?apiPrefix+'/'+item.id:''} request={viewerRead}><FileText size={18}/></LibraryThumbnail>
+              <span className="xc-library-caption">
+                <strong title={item.name}>{item.name}</strong>
+                <small>{formatBytes(item.size)}
+                  {libraryFavorites&&isFavorite(item)?' · '+accountMessage('lvFavorite','Favorite'):''}
+                </small>
+              </span>
+              <DownloadMark downloads={offlineDownloads} file={item}/>
             </>}
           </button>}
         </li>)}

@@ -95,8 +95,8 @@ class CandidateTest(unittest.TestCase):
                 "android-apk": "android-universal.apk",
                 "android-aab": "android.aab",
             }.items():
-                directory = f"authnjs-{variant}-{sha}"
-                name = f"AuthNJS-v{version}-{suffix}"
+                directory = f"xcenter-id-{variant}-{sha}"
+                name = f"xcenter-id-v{version}-{suffix}"
                 file = write(directory, name, b"synthetic native packaging fixture")
                 receipt(directory, "mobile-runtime-receipt.json", {
                     "revision": sha, "version": version, "artifact": name,
@@ -140,7 +140,7 @@ class CandidateTest(unittest.TestCase):
                 number = 2 if variant == "ios-device" else 1
                 jobs.append(dict(name=name, head_sha=sha, run_id=int(run), run_attempt=number,
                                  status="completed", conclusion="success"))
-                path = root / f"authnjs-{variant}-{sha}" / "mobile-runtime-receipt.json"
+                path = root / f"xcenter-id-{variant}-{sha}" / "mobile-runtime-receipt.json"
                 device = candidate.read(path)
                 runtime = ("c" if variant.startswith("ios") else "d") * 40
                 runtime_targets[variant] = dict(workflowAttempt=str(number), runtimeVersion=runtime,

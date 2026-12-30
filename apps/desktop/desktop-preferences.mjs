@@ -6,6 +6,10 @@ export function parseDesktopPreferences(value){
   return {
     runInBackground:typeof value?.runInBackground==='boolean'?value.runInBackground:true,
     finderEnabled:typeof value?.finderEnabled==='boolean'?value.finderEnabled:true,
+    autoCheck:value?.autoCheck!==false,
+    autoDownload:value?.autoDownload!==false,
+    requestedUpdate:typeof value?.requestedUpdate==='string'&&
+      /^[a-f0-9]{64}$/.test(value.requestedUpdate)?value.requestedUpdate:null,
   };
 }
 export async function readDesktopPreferences(path){

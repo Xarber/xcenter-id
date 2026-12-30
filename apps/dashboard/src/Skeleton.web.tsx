@@ -10,6 +10,26 @@ export function skeletonKind(page:string):SkeletonKind{
   return 'list';
 }
 const line=(size:string)=> <span className={'xc-skeleton-line '+size}/>;
+export function AuthorizationSkeleton({label}:{label:string}){
+  return <main className="xc-auth-night xc-authorization-loading" role="status" aria-busy="true">
+    <div className="xc-card xc-skeleton">
+      <strong>X-Center ID</strong>
+      <span className="xc-sr">{label}</span>
+      <div className="xc-skeleton-content" aria-hidden="true">
+        <div className="xc-skeleton-hero">
+          <span className="xc-skeleton-icon"/>
+          <span className="xc-skeleton-lines">{line('long')}{line('medium')}</span>
+        </div>
+        <div className="xc-skeleton-row xc-authorization-identity">
+          <span className="xc-skeleton-avatar"/>
+          <span className="xc-skeleton-lines">{line('medium')}{line('short')}</span>
+        </div>
+        {rows(2)}
+        <div className="xc-authorization-actions">{line('medium')}{line('short')}</div>
+      </div>
+    </div>
+  </main>;
+}
 function rows(count:number,icon=true){
   return Array.from({length:count},(_,index)=><div className="xc-skeleton-row" key={index}>
     {icon&&<span className="xc-skeleton-icon"/>}<span className="xc-skeleton-lines">{line(index%3===0?'medium':'long')}{line('short')}</span><span className="xc-skeleton-action"/>

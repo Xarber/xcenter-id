@@ -6,6 +6,12 @@ Share an individual file from Files to a specific friend. The friend receives re
 
 The secure boundaries are the authenticated account, active friendship identity, resource ownership and explicit grant. Creation and deletion require the existing account mutation controls. Per-account limits bound friendships and file grants. API tests exercised single use, self-acceptance denial, unauthorized mutation, cross-account access denial, successful download, unfriend, and no access after relink. Browser and device interaction remain to verify.
 
+## Dashboard friend list
+
+The account manager reads friends, pending requests, account restrictions and public profile fields in a single read transaction in `accounts.sqlite`. It rechecks membership, usernames, picture visibility and badges for each request. Removed or restricted people disappear on the next read. Pending requests have no picture or contact link. The native account manager receives a private reference for contact matching.
+
+The service retains up to 2,048 hints about whether a particular encrypted profile revision contains a picture. Each hint expires for use after 30 seconds. A new profile write replaces the revision. No image bytes, contact references, names, sessions or permission decisions go into that cache. The image endpoint still checks current publication settings and reads the actual picture. Third-party apps keep their separate, narrower response.
+
 ## App data
 
 An app can share its own records with users who have linked the same app. Developers can also publish collections for consented cross-app reads. See [hosted app data and permissions](HOSTED_DATA.md) for the supported APIs.
@@ -29,3 +35,7 @@ Registered apps can request optional OIDC scopes for the Files area. Each starts
 File lists and attachments use the same size, quota and filename rules as the dashboard. These endpoints accept OAuth bearer tokens from a relying-party backend or a native client. They do not accept an account browser cookie or an app storage backend key. An issued token needs both the matching scope and a current grant. Unlinking, account restrictions and revocation block subsequent file access. Removing a friendship or share blocks further access by the recipient and its apps. Third-party apps cannot grant or revoke a share. An app with write permission can permanently delete the account holder's own files. A recipient or recipient app cannot edit the source file. Previously downloaded copies remain with the receiving app.
 
 The web and native Files views use a Finder-style list with a top-right upload icon, a new folder row with inline naming, and rename actions. Multi-file selections upload one file at a time and report failures per filename. Successful uploads remain available when another file fails. Each file still goes through the existing size, quota and access checks. `PATCH /v1/files/ID` and `PATCH /v1/files/folders/ID` accept `{name}` for apps with `files_write`. Renaming preserves file IDs, contents, folder links and active shares.
+
+### Selecting one friend
+
+File and record sharing, tracked-item sharing and individual contact links resolve the selected relationship by its unique ID and the signed-in participant. The lookup checks both accounts again and keeps no authorization cache. Removing a relationship and becoming friends again creates a different ID. Old shares cannot be reused. Full pickers still load the current directory.

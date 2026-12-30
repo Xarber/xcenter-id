@@ -48,7 +48,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     rememberApp:(owner,client,_label,id,replacing)=>{links.set(owner+':'+client,id);return replacing?[replacing]:[];}, premiumEligible:()=>false,
   };
   const jwk=generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'jwk'});
-  const applicationData=openApplicationData({path:':memory:',key:Buffer.alloc(32,7),registry,accounts,authenticate:()=>null});
+  const applicationData=openApplicationData({path:':memory:',key:Buffer.alloc(32,7),registry,accounts,authenticate:(token,{privateWrite=false}={})=>provider.dataAccess(token,{native:true,privateWrite})});
   const provider=createIdentityProvider({issuer,database:':memory:',registry,accounts,applicationData,approvals,configuration:{
     environment,
     storageKey:'71'.repeat(32),subjectKey:'83'.repeat(32),cookieKeys:['e2'.repeat(32)],
@@ -78,7 +78,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
       if(!res.headersSent)res.writeHead(500);
       res.end(error.message);
     });
-    if(url.pathname.startsWith('/account/app-storage/'))return void applicationData.handle(req,res,url);
+    if(url.pathname.startsWith('/account/app-storage/')||url.pathname.startsWith('/v1/apps/'))return void applicationData.handle(req,res,url);
     if(url.pathname.startsWith('/interaction/')||url.pathname.startsWith('/app-approval/')){
       void provider.interaction(req,res,url.pathname).catch(error=>{
         if(!res.headersSent)res.writeHead(500);
@@ -92,13 +92,13 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
   await once(server,'listening');
   const cookies=new Map();
   const nonce=randomBytes(32).toString('base64url');
-  async function http(path,{form,credentials,browser=false,scan=false,bearer}={}){
+  async function http(path,{form,credentials,browser=false,scan=false,bearer,html=false,origin}={}){
     const target=new URL(path,issuer);
     const headers={'x-forwarded-host':'id.example.test','x-forwarded-proto':'https',...(browser?{
       cookie:[...cookies].map(([name,value])=>name+'='+value).join('; '),origin:issuer,
     }:{}),...(credentials?.clientSecret?{
       authorization:'Basic '+Buffer.from(credentials.clientId+':'+credentials.clientSecret).toString('base64'),
-    }:{}),...(scan?{origin:issuer}:{}),...(bearer?{authorization:'Bearer '+bearer}:{})};
+    }:{}),...(scan?{origin:issuer}:{}),...(bearer?{authorization:'Bearer '+bearer}:{}),...(html?{accept:'text/html'}:{}),...(origin?{origin}:{})};
     const response=await fetch('http://127.0.0.1:'+server.address().port+target.pathname+target.search,{
       method:form?'POST':'GET',headers,body:form?new URLSearchParams(form):undefined,redirect:'manual',
     });
@@ -292,6 +292,26 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     const issued=await (await http('/token',{credentials:readingApp,form:{
       grant_type:'urn:ietf:params:oauth:grant-type:device_code',device_code:destination.device.device_code,
     }})).json();
+    const privateRecord=revision=>fetch('http://127.0.0.1:'+server.address().port+'/v1/apps/'+readingApp.clientId+'/data/config/labels',{
+      method:'PUT',headers:{authorization:'Bearer '+issued.access_token,'content-type':'application/json','if-match':'"'+revision+'"'},
+      body:JSON.stringify({data:{label:'Local test'},public:false})
+    });
+    let guarded,approvedForCommit=false;
+    for(let i=0;i<3;i++){
+      guarded=await provider.dataAccess(issued.access_token,{native:true,privateWrite:true});
+      if((approvedForCommit=guarded.currentForCommit()))break;
+    }
+    assert.equal(approvedForCommit,true);
+    const linkKey=current.owner+':'+readingApp.clientId;
+    const formerLink=links.get(linkKey);
+    links.delete(linkKey);
+    assert.equal(guarded.currentForCommit(),false);
+    assert.equal((await privateRecord(0)).status,401);
+    links.set(linkKey,formerLink);
+    const race=await Promise.all([privateRecord(0),privateRecord(0)]);
+    assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+    assert.equal((await privateRecord(1)).status,200);
+    assert.equal((await provider.dataAccess(issued.access_token,{native:true})).currentForCommit,undefined);
     assert.deepEqual(await provider.trackingScopes(current.owner,readingApp.clientId),
       [{scope:'tracked_read',enabled:true},{scope:'tracked_write',enabled:false}]);
     assert.deepEqual(await provider.trackingScopes('unlinked',readingApp.clientId),[]);
@@ -299,6 +319,7 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),current.owner);
     await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:false});
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),null);
+    assert.equal(guarded.currentForCommit(),false,'grant changes invalidate a pending private write');
     assert.equal(await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:true}),false);
     await provider.connectedPermissions(current.owner,readingApp.clientId,{scope:'account_manage',enabled:true,confirmed:true});
     assert.equal(await provider.overviewAccess(issued.access_token,'account_manage'),current.owner);
@@ -427,6 +448,62 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     });
     const deniedBrowser=await http('/auth?'+new URLSearchParams({...Object.fromEntries(browserParams),scope:'openid account_manage'}),{browser:true});
     assert.equal(new URL(deniedBrowser.headers.get('location')).searchParams.get('error'),'invalid_scope');
+    async function interactionFor(params){
+      let response=await http('/auth?'+params,{browser:true});
+      for(let step=0;step<6&&response.status===303;step++){
+        const url=new URL(response.headers.get('location'),issuer);
+        assert.equal(url.origin,issuer);
+        if(url.pathname==='/signin')return url.searchParams.get('continue');
+        response=await http(url.href,{browser:true});
+      }
+      assert.equal(response.status,200,await response.clone().text());
+      assert.match(await response.text(),/name="action" value="deny" formnovalidate/);
+      return new URL(response.url).pathname;
+    }
+    async function expectCanceled(request,expectedState=state,html=true){
+      const submitted=await request;
+      assert.equal(submitted.status,303,await submitted.clone().text());
+      const resume=new URL(submitted.headers.get('location'),issuer);
+      assert.equal(resume.origin,issuer);
+      const handoff=await http(resume.href,{browser:true,html});
+      assert.equal(handoff.status,303,await handoff.clone().text());
+      const destination=new URL(handoff.headers.get('location'));
+      assert.equal(destination.origin+destination.pathname,callback);
+      assert.equal(destination.searchParams.get('error'),'access_denied');
+      assert.equal(destination.searchParams.get('error_description'),'The user declined.');
+      assert.equal(destination.searchParams.get('iss'),issuer);
+      assert.deepEqual(destination.searchParams.getAll('state'),[expectedState]);
+      for(const field of ['code','access_token','id_token'])assert.equal(destination.searchParams.has(field),false);
+      if(html){
+        const body=await handoff.text();
+        assert.match(body,/Authorization canceled/);
+        assert.match(body,/Return to app/);
+        assert.ok(body.includes(destination.href.replaceAll('&','&amp;')));
+      }
+      const repeat=await http(resume.href,{browser:true});
+      assert.notEqual(repeat.headers.get('location'),destination.href);
+    }
+    {
+      const before=[...links];
+      const direct=await interactionFor(browserParams);
+      assert.equal((await http(direct,{browser:true,form:{action:'missing'}})).status,422);
+      await expectCanceled(http(direct,{browser:true,form:{action:'deny'}}));
+      assert.equal((await http(direct,{browser:true,form:{action:'approve'}})).status,400);
+      assert.deepEqual([...links],before);
+      cookies.clear();
+      selected=null;
+      const signIn=await interactionFor(browserParams);
+      const qr=await (await http(signIn+'?qr=start',{browser:true,form:{}})).json();
+      assert.ok(approvals.forCode(qr.code));
+      const cancel=signIn+'?cancel=1';
+      assert.equal((await http(cancel,{browser:true,origin:'https://other.example.test',form:{action:'deny'}})).status,403);
+      assert.equal((await http(cancel,{browser:true,form:{action:'approve'}})).status,400);
+      await expectCanceled(http(cancel,{browser:true,form:{action:'deny',redirect_uri:'https://other.example.test'}}));
+      assert.equal(approvals.forCode(qr.code),null);
+      assert.deepEqual([...links],before);
+      cookies.clear();
+      selected=current;
+    }
     let web=await http('/auth?'+browserParams,{browser:true});
     for(let step=0;step<6&&web.status===303;step++)web=await http(web.headers.get('location'),{browser:true});
     const webHtml=await web.text();
@@ -475,11 +552,36 @@ for(const environment of ['production','sandbox'])test(environment+' issuer veri
     assert.ok(accounts.linkedGrant(current.owner,readingApp.clientId));
 
     {
+      const before=[...links];
+      const linked=await interactionFor(browserParams);
+      await expectCanceled(http(linked,{browser:true,form:{action:'deny'}}),state,false);
+      const extra=new URLSearchParams(browserParams);
+      extra.set('scope','openid friends');
+      extra.set('prompt','consent');
+      const more=await interactionFor(extra);
+      await expectCanceled(http(more,{browser:true,form:{action:'deny',permission:'friends'}}));
+      assert.deepEqual([...links],before);
       const remoteClient=await register('Remote browser approval',true);
       const remoteState=randomBytes(32).toString('base64url');
       const remoteParams=new URLSearchParams({...Object.fromEntries(browserParams),client_id:remoteClient.clientId,state:remoteState,scope:'openid offline_access',prompt:'consent'});
       cookies.clear();
       selected=null;
+      const pendingPath=await interactionFor(remoteParams);
+      const pendingCode=await (await http(pendingPath+'?qr=start',{browser:true,form:{}})).json();
+      const reviewPath='/app-approval/'+approvals.forCode(pendingCode.code).key;
+      selected=current;
+      const reviewer=await (await http(reviewPath,{scan:true})).text();
+      const proofToDeny=reviewer.match(/name="review_proof" value="([^"]+)"/)?.[1];
+      assert.ok(proofToDeny);
+      const deniedReview=await http(reviewPath,{scan:true,form:{action:'deny',review_proof:proofToDeny,save_account:'yes'}});
+      assert.equal(deniedReview.headers.get('location'),'/devices');
+      selected=null;
+      assert.deepEqual(await (await http(pendingPath+'?qr=status',{browser:true})).json(),{state:'ready'});
+      await expectCanceled(http(pendingPath+'?qr=finish',{browser:true,form:{}}),remoteState);
+      assert.equal((await http(pendingPath+'?qr=finish',{browser:true,form:{}})).status,400);
+      assert.equal(cookies.has('dashboard-account'),false);
+      assert.deepEqual([...links],before);
+      cookies.clear();
       const start=await http('/auth?'+remoteParams,{browser:true});
       const originalPath=new URL(start.headers.get('location'),issuer).pathname;
       const signIn=await http(originalPath,{browser:true});

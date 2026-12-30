@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { authorizationEntry, interactionReturn, nativeReturn } from '../src/authorization-route.ts';
 
 const root = process.argv[2] ?? 'dist';
+const [release] = JSON.parse(await readFile(new URL('../src/release-history.json', import.meta.url), 'utf8'));
+// Include small release notes in the signed file list without changing the
+// manifest format understood by older desktop shells.
+await mkdir(join(root,'assets'),{recursive:true});
+await writeFile(join(root,'assets/xid-update.json'),JSON.stringify({
+  version:release.version,features:release.features.slice(0,3),fixes:release.fixes.slice(0,1)
+}));
 const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile())
   .map((entry) => join(entry.parentPath, entry.name).slice(root.length).replace(/^\/?/, '/'));
@@ -12,18 +20,40 @@ const htmlPath = join(root, 'index.html');
 const original = await readFile(htmlPath, 'utf8');
 const revision = process.env.GITHUB_SHA ?? '';
 if (revision && !/^[a-f0-9]{40}$/.test(revision)) throw Error('Invalid web revision');
-const [release] = JSON.parse(await readFile(new URL('../src/release-history.json', import.meta.url), 'utf8'));
 const hashes = {};
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 for (const path of assets) hashes[path] = sha256(await readFile(join(root, path.slice(1))));
-const shell = sha256(JSON.stringify([original, hashes, revision, release.version])).slice(0, 20);
-const head = `<meta name="xid-web-revision" content="${revision}"><meta name="xid-shell" content="${shell}">` + '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/authnjs-icon.svg"><link rel="apple-touch-icon" href="/authnjs-192.png"><meta name="theme-color" content="#264eb5">';
+// Display only static content while the app bundle is in flight. No query value
+// becomes markup, and React takes over this same root when the bundle starts.
+const authorizationBoot = `<script>
+(()=>{
+  const path=location.pathname;
+  if(!${authorizationEntry}.test(path))return;
+  const next=path==='/native-session'?path+location.search:new URLSearchParams(location.search).get('continue');
+  if(!${interactionReturn}.test(next)&&!${nativeReturn}.test(next))return;
+  const root=document.getElementById('root');
+  const status=document.createElement('div');
+  status.id='xc-authorization-boot';
+  status.setAttribute('role','status');
+  status.textContent='Loading authorization…';
+  root.replaceChildren(status);
+})();
+</script>`;
+const bootStyle = `<style>
+#xc-authorization-boot{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:14px;background:radial-gradient(ellipse at 75% 8%,#202e4d,transparent 68%),linear-gradient(145deg,#11192d,#0c1325);color:#e3edff;font:500 1rem/1.5 system-ui}
+#xc-authorization-boot::before{content:'';width:24px;height:24px;border:3px solid #e3edff44;border-top-color:currentColor;border-radius:50%}
+@media(prefers-reduced-motion:no-preference){#xc-authorization-boot::before{animation:xc-auth-spin .85s linear infinite}}
+@keyframes xc-auth-spin{to{transform:rotate(360deg)}}
+</style>`;
+const shell = sha256(JSON.stringify([original, hashes, revision, release.version, authorizationBoot, bootStyle])).slice(0, 20);
+const head = `<meta name="xid-web-revision" content="${revision}"><meta name="xid-shell" content="${shell}">` + '<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/assets/branding/xcenter-id-icon.svg"><link rel="apple-touch-icon" href="/assets/branding/xcenter-id-192.png"><meta name="theme-color" content="#264eb5">';
 const registration = "<script>if('serviceWorker' in navigator&&!navigator.userAgent.includes('XCenterIDDesktop/'))window.addEventListener('load',()=>navigator.serviceWorker.register('/service-worker.js',{updateViaCache:'none'}).catch(()=>{}));</script>";
 if (!original.includes('</head>') || !original.includes('</body>')) throw new Error('Expo HTML template is missing');
 const html = original
   .replace(/<style id="expo-reset">[\s\S]*?<\/style>/, '')
   .replace('initial-scale=1, shrink-to-fit=no', 'initial-scale=1, viewport-fit=cover')
-  .replace('</head>', head + '</head>').replace('</body>', registration + '</body>');
+  .replace('<div id="root"></div>', '<div id="root"></div>' + authorizationBoot)
+  .replace('</head>', head + bootStyle + '</head>').replace('</body>', registration + '</body>');
 await writeFile(htmlPath, html);
 hashes['/'] = sha256(html);
 const cache = 'authnjs-static-' + sha256(JSON.stringify(hashes)).slice(0, 20);
@@ -34,7 +64,7 @@ const ASSETS = Object.keys(HASHES);
 const VERSION = ${JSON.stringify({type:'xid-shell',shell,version:release.version,features:release.features.slice(0,3).map(([,title])=>title)})};
 const ACCOUNT_PAGE = /^\\/(?:dashboard|profile|devices|security|apps|permissions|storage|files|friends|items|calendar|contacts|mail|mail-clients|settings|developer|admin|support|signin|signup)(?:\\/|$)/;
 self.addEventListener('push',event=>event.waitUntil(self.registration.showNotification('X-Center ID',{
-  body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/authnjs-192.png'
+  body:'You have an account or tracked item update. Open your dashboard for details.',icon:'/assets/branding/xcenter-id-192.png'
 })));
 self.addEventListener('notificationclick',event=>{
   event.notification.close();

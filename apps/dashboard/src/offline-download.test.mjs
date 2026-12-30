@@ -3,7 +3,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomBytes} from 'node:crypto';
 import {receiveDownload,requireDownloadSpace,blockSize} from './offline-download.ts';
-import {sealBlock,openBlocks} from './offline-blob.web.ts';
+import {awaitDownloadStore,sealBlock,openBlocks} from './offline-blob.web.ts';
+
+test('a stalled local commit settles on timeout or cancellation and aborts the replacement',async()=>{
+  const pending=new Promise(()=>{});
+  let aborted=0;
+  const tx={abort(){aborted++;}};
+  await assert.rejects(awaitDownloadStore(pending,new AbortController().signal,5,tx),/did not respond/);
+  const cancel=new AbortController();
+  const request=awaitDownloadStore(pending,cancel.signal,10000,tx);
+  cancel.abort();
+  await assert.rejects(request,{name:'AbortError'});
+  assert.equal(await awaitDownloadStore(Promise.resolve('ok'),new AbortController().signal,5000,tx),'ok');
+  assert.equal(aborted,2);
+});
 
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const signal=()=>new AbortController().signal;
@@ -32,6 +45,14 @@ test('uneven network chunks are streamed into bounded blocks and reassembled exa
   const original=await openBlocks(key,identity,body,()=>true);
   assert.equal(original.type,identity.mime);
   assert.equal(digest(new Uint8Array(await original.arrayBuffer())),identity.sha256);
+  const binary=await body.arrayBuffer();
+  const restored=await openBlocks(key,identity,binary,()=>true);
+  assert.equal(digest(new Uint8Array(await restored.arrayBuffer())),identity.sha256);
+  await assert.rejects(openBlocks(key,identity,binary.slice(0,-1),()=>true),/incomplete/);
+  await assert.rejects(openBlocks(key,identity,new ArrayBuffer(9*blockSize),()=>true),/incomplete/);
+  await assert.rejects(openBlocks(key,identity,binary,()=>false),/Refresh/);
+  new Uint8Array(binary)[42]^=1;
+  await assert.rejects(openBlocks(key,identity,binary,()=>true));
   for(const field of ['id','owner','folder','mime','sha256','storage'])
     await assert.rejects(openBlocks(key,{...identity,[field]:'different'},body,()=>true));
   await assert.rejects(openBlocks(key,identity,new Blob([blobs[1],blobs[0],blobs[2]]),()=>true));

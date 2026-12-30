@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // Run against the staged app-data.sqlite copy after the candidate has opened it.
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './secure-database.mjs';
 import {checkAppContainerUsage} from './app-container-usage.mjs';
 import {checkReaderPages} from './app-record-pages.mjs';
 
@@ -11,5 +11,5 @@ try{
   checkAppContainerUsage(db);
   checkReaderPages(db);
   db.exec('COMMIT');
-  console.log('Verified record quotas, file quotas and ordered sharing against source rows.');
+  console.log('Verified record quotas, file quotas, tracked history and ordered sharing against source rows.');
 }finally{db.close();}

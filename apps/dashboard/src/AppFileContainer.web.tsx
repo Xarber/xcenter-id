@@ -5,7 +5,7 @@ import LibraryViewer from './LibraryViewer.web';
 import {useFileTransfers} from './file-transfers';
 import {useAppFileEdits} from './app-file-edits';
 import {useConfirmDialog,useDialog} from './dialog-model';
-import { Archive, BookOpen, Code2, File, FileText, Folder, Image as PhotoIcon, Library, Mic, Music, Pencil, Plus, Trash2, Settings2, Upload } from 'lucide-react';
+import { Archive, LockKeyhole, BookOpen, Code2, File, FileText, Folder, Image as PhotoIcon, Library, Mic, Music, Pencil, Plus, Trash2, Settings2, Upload } from 'lucide-react';
 import { useAppFileContainer, useAppRecordEditor, useContainerFiles, type AppFileContainer as Container, type ContainerFolder } from './account-file-containers';
 import { isLibraryKind, libraryLabel } from './media-library';
 import AppIcon from './AppIcon.web';
@@ -48,7 +48,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
   const {draft,setDraft,busy} = editor;
   const activeCrumb=files?.breadcrumbs?.at(-1);
   const folderKind=activeCrumb?.kind;
-  const anyLibrary=isLibraryKind(folderKind);
+  const anyLibrary=!service&&isLibraryKind(folderKind);
   const specializedLibrary=anyLibrary&&folderKind!=='photos';
 
   function folderIcon(item:ContainerFolder){
@@ -114,6 +114,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
       <button type="button" className="xc-button xc-secondary" disabled={row.finishing} onClick={()=>transfers.cancel(row.key)}>{accountMessage('cancel',"Cancel")}</button>
     </div>)}
     <p>{service?accountMessage('uiServiceStorage',"Service storage"):accountMessage('uiAppFolder',"App folder")} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</p>
+    {service&&<p className="xc-actions" style={{alignItems:'flex-start',gap:8}}><LockKeyhole aria-hidden size={16}/><span style={{flex:1,minWidth:160}}>{accountMessage('sealedDownloadHint','Downloads are encrypted. To open a .age file, you need this app’s export key from the server operator.')}</span></p>}
     {!collection&&anyLibrary&&folderKind&&folderKind!=='photos'&&<LibraryViewer kind={folderKind} items={files?.files??[]}
       mediaBase={'/account/'+filePath} apiPrefix={filePath} canEdit={false}
       onMove={!service&&files?.canUpload?item=>edits.setMoving({...item,parent:folderId,directory:false}):undefined}
@@ -167,7 +168,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
           <button className="xc-file-new" type="button" onClick={()=>setCollection(item.collection)}><Folder size={18}/>{item.collection}</button>
         </td><td>{formatBytes(item.bytes)}</td><td/></tr>)}
         {folder?.records.map(record=><tr key={record.id} className="xc-context-row" {...(app.canManage&&!service?contextProps(()=>showDialog(record.id,undefined,[{text:accountMessage('uiEditRecordAction','Edit record'),onPress:()=>void editor.edit(collection,record.id)},{text:accountMessage('uiDownloadJsonAction','Download JSON'),onPress:()=>window.location.assign('/account/'+path+'/'+encodeURIComponent(record.id))},{text:accountMessage('cancel','Cancel'),style:'cancel'}])):{})}>
-          <td><a className="xc-file-name" href={'/account/'+path+'/'+encodeURIComponent(record.id)}><File size={18}/><strong>{record.id}.json</strong></a></td>
+          <td><a className="xc-file-name" href={'/account/'+path+'/'+encodeURIComponent(record.id)}>{service?<LockKeyhole size={18}/>:<File size={18}/>}<strong>{record.id}.json{service?'.age':''}</strong></a></td>
           <td>{formatBytes(record.bytes)}</td><td>{app.canManage&&!service&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={formatAccountMessage('uiEditName',{name:record.id})} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}<div className="xc-file-actions">
             {app.canManage&&!service&&<button className="xc-file-icon" type="button" disabled={busy} aria-label={formatAccountMessage('uiEditName',{name:record.id})} onClick={()=>void editor.edit(collection,record.id)}><Pencil size={16}/></button>}
           </div></td>
@@ -182,7 +183,7 @@ export default function AppFileContainer({ app, service, back }: { app: Containe
             {text:accountMessage('cancel','Cancel'),style:'cancel'}
           ]);
           return <tr key={file.id} className="xc-context-row" {...contextProps(menu)}><td>
-          <a className="xc-file-name" href={'/account/'+filePath+'/'+file.id}><File size={18}/><strong>{file.name}</strong></a>
+          <a className="xc-file-name" href={'/account/'+filePath+'/'+file.id}>{service?<LockKeyhole size={18}/>:<File size={18}/>}<strong>{file.name}{service?'.age':''}</strong></a>
         </td><td>{formatBytes(file.size)}</td><td>
           {editable&&<button type="button" className="xc-file-icon xc-compact-file-menu" aria-label={formatAccountMessage('fiActionsFor',{name:file.name})} onClick={menu}><Settings2 size={16}/></button>}
           {editable&&<div className="xc-file-actions xc-app-file-actions">

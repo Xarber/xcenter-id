@@ -1,7 +1,92 @@
 # X-Center ID changelog
 
-This archive covers the original AuthNJS source and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
+This archive covers the original service and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
+
+## 1.19.0 · 2026-12-30
+
+Development
+
+### Updates, privacy and offline reading
+
+- **Check for updates**. See what changed and choose when to restart for a compatible update.
+- **Encrypted service downloads**. App owners need a separate recovery key to read records and files downloaded from service storage.
+- **Keep reading offline**. Stay in a downloaded file when the connection drops or comes back.
+- **Sign in on mobile**. Open a QR code in the app and approve it on a device where you’re already signed in.
+
+### Fixes & Improvements
+
+- Android opens saved files more reliably. Edits to downloaded notes sync after an interrupted save. X-Center ID now encrypts database indexes and server backups alongside your data.
+
+## 1.18.0 · 2026-12-29
+
+Development
+
+### Accounts and files on the go
+
+- **Switch accounts offline**. Open a saved account while its session is valid, even without a connection.
+- **Find a friend’s contact**. Search your whole X-Center address book when linking a friend to a contact.
+- **Browse large albums**. Photos load faster as you scroll and stay in place when you rotate your phone.
+
+### Fixes & Improvements
+
+- Settings are easier to navigate. Calendar notes stay visible above the keyboard. Shared items open faster, and on-device summaries give more space to details from skipped updates.
+
+## 1.17.0 · 2026-12-28
+
+Development
+
+### Shared sign-in
+
+- **Use a familiar account**. Choose an account you’ve used in a related app. You still approve each app separately.
+- **See who’s in the group**. Check the other apps’ icons before linking. Tap an icon to see its name.
+- **You’re in control**. Turn shared sign-in off for any group in Settings without unlinking your apps.
+
+### Fixes & Improvements
+
+- Developers can organize their own apps into separate groups. Sign-in fits better above the iPhone keyboard, photo libraries keep their grid in place, and new mobile downloads use the xcenter-id name.
+
+## 1.16.0 · 2026-12-28
+
+Development
+
+### Catch up on updates
+
+- **Summaries on your device**. On supported devices, local AI reads the full notes for every update you missed.
+- **More room for mail**. See more of each subject and mark or move several messages together.
+- **Faster access to files and items**. Large folders and tracked items with long histories open faster.
+
+### Fixes & Improvements
+
+- Finder can finish writing file details after several uploads. Apps can save private records faster during busy periods.
+
+## 1.15.2 · 2026-12-27
+
+Development
+
+### Faster browsing
+
+- **Find a contact**. Search your whole address book and page through the results.
+- **See your day**. Move between months and spot reminders above the day’s events.
+- **Browse large albums**. Photos near the screen load first, even when you jump to the end.
+
+### Fixes & Improvements
+
+- Offline saves are more reliable when several pages load together.
+
+## 1.15.1 · 2026-12-27
+
+Development
+
+### Faster Files and Mail
+
+- **Browse large folders**. Open busy folders and albums with less waiting.
+- **Find mail faster**. Search and sort large inboxes more quickly.
+- **Connect an app**. See the authorization screen while it loads and return to the app when you cancel.
+
+### Fixes & Improvements
+
+- Update checks handle more devices starting together.
 
 ## 1.15.0 · 2026-12-26
 
@@ -281,7 +366,7 @@ Development
 - **Native PDF interaction**. Read PDFs with continuous page scrolling, pinch zoom and panning on iOS and Android.
 - **Cross-platform X-Center ID links**. Open supported account pages and authorization requests using the xcenter-id URL protocol on desktop and mobile.
 - **Desktop authorization notifications**. Receive local sign-in request notifications and open the corresponding authorization review.
-- **Compatible authentication callbacks**. Support the new xcenter-id authentication callbacks alongside the existing authnjs-dashboard callbacks.
+- **Compatible authentication callbacks**. Support the new xcenter-id authentication callbacks alongside the earlier callbacks.
 - **Incoming document reception**. Support an additional iOS document-opening mechanism alongside system share extension delivery.
 
 ### Fixes & Improvements
@@ -1033,10 +1118,10 @@ Reconstructed source history
 
 - Disabled the legacy server by default and fixed exported font delivery.
 
-## AuthNJS 1.0.0 · 2025-04-19
+## Legacy 1.0.0 · 2025-04-19
 
 Reconstructed source history
 
-### Original AuthNJS
+### Original service
 
 - **Authentication and app management**. Original Node.js authentication API, account and app management, and administrative and developer pages.

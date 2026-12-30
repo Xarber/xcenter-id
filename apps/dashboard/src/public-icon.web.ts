@@ -8,9 +8,11 @@ export async function loadPublicIcon(path:string){
     const blob=await response.blob();
     if(blob.size>524288)return;
     response=new Response(blob);
-    await cache.put(path,response.clone());
-    const keys=await cache.keys();
-    await Promise.all(keys.slice(0,Math.max(0,keys.length-256)).map(key=>cache.delete(key)));
+    try{
+      await cache.put(path,response.clone());
+      const keys=await cache.keys();
+      await Promise.all(keys.slice(0,Math.max(0,keys.length-256)).map(key=>cache.delete(key)));
+    }catch{/* Still use the fetched icon when the browser is out of space. */}
   }
   const blob=await response.blob();
   return await new Promise<string>((resolve,reject)=>{

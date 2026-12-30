@@ -1,13 +1,16 @@
+import SignInGroups from './SignInGroups.web';
 import {identityDomain} from './service-domains.ts';
 import TrackedItems from './TrackedItems';
+import AccountNotifications from './AccountNotifications';
+import {notificationPath} from './account-alerts';
 import {flush} from './pending-uploads';
 import {syncMailboxDrafts} from './pending-mail';
 import {flushReminders} from './pending-reminders';
 import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
-import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
-import DirectoryPage from './DirectoryPage';
+import {markStaleCopies,refreshStaleCopies,watchChangedCopies} from './offline-copy-refresh';
+import DirectoryPage,{webDirectoryColors} from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
 import {webUploadStore,offlineSessionExpiry,offlineVaultOwner} from './offline-music.web';
@@ -21,7 +24,9 @@ import {FileViewMemory} from './file-view-memory';
 import DesktopEnrollment from './DesktopEnrollment.web';
 import {desktopAddPasskey} from './desktop-approval.web';
 import ContainerPreferences from './ContainerPreferences.web';
-import Skeleton,{skeletonKind} from './Skeleton.web';
+import Skeleton,{AuthorizationSkeleton,skeletonKind} from './Skeleton.web';
+import {interactionReturn,isAuthorization,nativeReturn} from './authorization-route';
+import {nativeSessionCancellation} from './native-callback';
 import {
   dashboardRoute,cachedDashboardRoute,sameNestedRoute,routeKey,
   addAccountHref,cancelAddAccount,
@@ -45,7 +50,7 @@ async function reconcileLoginPasskeys(authenticatedId:string){
 
 import {developerModeKey,useDeveloperPanel} from './developer-panel';
 import SignInQr, {isDesktopDashboard,type SignInApp} from './SignInQr.web';
-import AccountSwitcher, {type BrowserAccount} from './AccountSwitcher.web';
+import AccountSwitcher, {SidebarAccounts,type BrowserAccount} from './AccountSwitcher.web';
 import {confirmIdentity} from './Reauthenticate.web';
 import ReleaseNotes, {DeveloperRelease, FullRelease, ReleaseArchive} from './ReleaseNotes.web';
 import {currentRelease,onboardingKey,releaseAnnouncement,releaseByVersion,releaseId,releaseBaselineKey,releaseBaselineSnapshot,savedReleaseBaseline,seenReleaseKey} from './release-info';
@@ -67,7 +72,7 @@ import { accountMessage } from './account-locale';
 import { accountGreeting, accountShortcuts, accountStatus } from './account-overview';
 import { browserSupportsWebAuthnAutofill, startAuthentication, startRegistration } from '@simplewebauthn/browser';
 import {
-  Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen,
+  Menu, ArrowDownRight, ArrowLeft, ArrowRight, ChevronRight, CircleHelp, Code2, Fingerprint, FolderOpen, LoaderCircle,
   Grid2X2, Home, Smartphone, HardDrive, IdCard, KeyRound, Laptop, LockKeyhole, LogOut, Mail, MapPin, QrCode, Settings, ShieldCheck, UserRound, X,
 } from 'lucide-react';
 import { Activity,Fragment,useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
@@ -77,7 +82,7 @@ import MailPage from './MailPage.web';
 import { AdminPage, ConnectedApps, DevicesPage, FilesPage } from './AccountSections.web';
 import PermissionsPage from './PermissionsPage.web';
 import ProfilePage from './ProfilePage.web';
-import { api, AccountApiError, webOffline, setServiceUnavailable, type Account } from './web-account';
+import { api, AccountApiError, previewDashboardReads, webOffline, setServiceUnavailable, type Account } from './web-account';
 import { sample } from './sample';
 import './account-web.css';
 
@@ -108,7 +113,7 @@ const titles:Record<string,[string,string]> = {
 
 
 function Logo({href='/dashboard'}:{href?:string}){
-  return <a href={href} className="xc-brand"><img src="/authnjs-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
+  return <a href={href} className="xc-brand" aria-label="X-Center ID"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/><span>X-Center <b>ID</b></span></a>;
 }
 
 function ScreenshotGallery({close}:{close:()=>void}){
@@ -138,7 +143,7 @@ function Intro({close}:{close:()=>void}){
   const page=introduction[step];
   const Icon=[UserRound,Grid2X2,ShieldCheck,Code2][step];
   return <dialog className="xc-intro xc-tour" ref={dialog} aria-labelledby="intro-title" onCancel={event=>{event.preventDefault();close();}}>
-    <img className="xc-intro-logo" src="/authnjs-icon.svg" alt="X-Center ID"/>
+    <img className="xc-intro-logo" src="/assets/branding/xcenter-id-icon.svg" alt="X-Center ID"/>
     <div className="xc-stack xc-tour-step" key={step}><span className="xc-symbol xc-sky"><Icon size={24}/></span>
       <small aria-live="polite">{accountMessage('inStep','Step {current} of {total}').replace('{current}',String(step+1)).replace('{total}',String(introduction.length))}</small><h2 id="intro-title">{page.title}</h2><p>{page.description}</p></div>
     <picture className="xc-tour-screenshot">
@@ -152,6 +157,46 @@ function Intro({close}:{close:()=>void}){
 }
 
 type SignInAction='signup'|'passkey'|'username-passkey'|'username'|'code';
+
+function SignInArt(){
+  return (
+      <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
+        <div className="xc-orbit-space"><div className="xc-constellation" aria-hidden="true">
+          <div className="xc-orbit xc-orbit-inner"/><div className="xc-orbit xc-orbit-outer"/>
+          <div className="xc-auth-mark"><img src="/assets/branding/xcenter-id-icon.svg" alt=""/></div>
+          <div className="xc-orbit-track">
+            <div className="xc-service xc-service-mail"><Mail/></div>
+            <div className="xc-service xc-service-files"><FolderOpen/></div>
+            <div className="xc-service xc-service-places"><MapPin/></div>
+            <div className="xc-service xc-service-apps"><Grid2X2/></div>
+            <div className="xc-service xc-service-device"><Laptop/></div>
+            <div className="xc-service xc-service-lock"><LockKeyhole/></div>
+          </div>
+        </div></div>
+        <div className="xc-auth-caption"><p>{accountMessage('shTagline','One account for X-Center')}</p><span>{accountMessage('shTaglineDetail','Profile, devices, and apps in one place.')}</span></div>
+      </div>
+  );
+}
+
+// This page belongs to the provider web origin. Keep the system's credential
+// prompt and return URL intact, including for previously installed binaries.
+function SignInFrame({mobile,children}:{mobile:boolean;children:ReactNode}){
+  if(mobile)return <div className="xc-auth-night">
+    <main className="xc-mobile-signin">
+      <SignInArt/>
+      <section className="xc-card xc-auth-card">{children}</section>
+    </main>
+  </div>;
+  return <div className="xc-auth-night">
+    <div className="xc-auth">
+      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">{accountMessage('shDevDocs','Developer documentation')} <ArrowDownRight size={15}/></a></header>
+      <div className="xc-auth-grid xc-auth-night-grid">
+        <SignInArt/>
+        <div className="xc-card xc-auth-card">{children}</div>
+      </div>
+    </div>
+  </div>;
+}
 
 function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,checkIncoming,create,onAutofill,continuation,adding,previousAccounts,onError,onCancel}:{
   signup:boolean;pending:SignInAction|null;notice:string;authenticate:(username?:string)=>void;
@@ -210,6 +255,7 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   const [qr,setQr]=useState(new URLSearchParams(window.location.search).get('qr')==='1');
   const [app,setApp]=useState<SignInApp|null>(null);
   const appPath=continuation?.startsWith('/interaction/')?continuation:null;
+  const nativeCancel=nativeSessionCancellation(continuation);
   useEffect(()=>{
     if(!appPath)return;
     const request=new AbortController();
@@ -227,7 +273,8 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
   const choose=previousAccounts.length>0&&!adding&&!signup&&(!continuation||!!appPath);
   const autofill=useRef<AbortController|null>(null);
   const completedAutofill=useEffectEvent(onAutofill);
-  const autofillAvailable=!isDesktopDashboard&&!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
+  const passkeyOnly=!!nativeCancel&&!signup&&!qr&&new URLSearchParams(location.search).get('passkey')==='1';
+  const autofillAvailable=!passkeyOnly&&!isDesktopDashboard&&!signup&&!choose&&!qr&&!ticket&&!busy&&!offerPasskey;
   useEffect(()=>{
     if(!autofillAvailable||!window.PublicKeyCredential?.parseRequestOptionsFromJSON)return;
     const request=new AbortController();
@@ -255,43 +302,39 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
     });
     return ()=>{request.abort();if(autofill.current===request)autofill.current=null;};
   },[adding,autofillAvailable,onError]);
-  return <div className="xc-auth-night">
-    <div className="xc-auth">
-      <header><Logo href="/"/><a href="/docs/sdk" className="xc-text-link">{accountMessage('shDevDocs','Developer documentation')} <ArrowDownRight size={15}/></a></header>
-      <div className="xc-auth-grid xc-auth-night-grid">
-      <div className="xc-auth-visual xc-auth-desktop-art" aria-hidden="true">
-        <div className="xc-constellation" aria-hidden="true">
-          <div className="xc-orbit xc-orbit-inner"/><div className="xc-orbit xc-orbit-outer"/>
-          <div className="xc-auth-mark"><img src="/authnjs-icon.svg" alt=""/></div>
-          <div className="xc-orbit-track">
-            <div className="xc-service xc-service-mail"><Mail/></div>
-            <div className="xc-service xc-service-files"><FolderOpen/></div>
-            <div className="xc-service xc-service-places"><MapPin/></div>
-            <div className="xc-service xc-service-apps"><Grid2X2/></div>
-            <div className="xc-service xc-service-device"><Laptop/></div>
-            <div className="xc-service xc-service-lock"><LockKeyhole/></div>
-          </div>
-        </div>
-        <div className="xc-auth-caption"><p>{accountMessage('shTagline','One account for X-Center')}</p><span>{accountMessage('shTaglineDetail','Profile, devices, and apps in one place.')}</span></div>
-      </div>
-      <div className="xc-card xc-auth-card">
-
+  if(passkeyOnly){
+    const who=/^[a-zA-Z0-9._-]{3,24}$/.test(username)?username:undefined;
+    return <SignInFrame mobile>
+      <h1>{accountMessage('shSignInTitle','Sign in to X-Center ID')}</h1>
+      {who&&<strong>@{who}</strong>}
+      <p>{accountMessage('pkHelp','Use a device passkey or physical security key to sign in.')}</p>
+      <button type="button" className="xc-button xc-primary xc-full" disabled={busy} onClick={()=>usePasskey(who)}>
+        <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shPasskeySignIn','Sign in with a passkey')}
+      </button>
+      {notice&&<p role="alert" className="xc-notice">{notice}</p>}
+      {!busy&&<a href={nativeCancel} className="xc-button xc-full xc-native-cancel">{accountMessage('uiBackToSignIn','Back to sign-in')}</a>}
+    </SignInFrame>;
+  }
+  return <SignInFrame mobile={!!nativeCancel}>
         {app&&<div className="xc-auth-app">
           <span className="xc-symbol xc-lavender">{app.icon?<img src={app.icon} alt=""/>:<Grid2X2 size={18}/>}</span>
           <span>{accountMessage('shSigningInto','Signing into')} <strong>{app.name}</strong></span>
         </div>}
-        <div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
+        {!nativeCancel&&<div className="xc-auth-icon-row"><span className="xc-symbol xc-lavender">{signup?<IdCard size={24}/>:<Fingerprint size={24}/>}</span>
           {adding&&<button type="button" className="xc-auth-back-account" aria-label={accountMessage('shCancelAdd','Cancel adding account')} title={accountMessage('shReturnActive','Return to active account')} disabled={busy} onClick={()=>{autofill.current?.abort();onCancel();}}><ArrowLeft size={18}/><span className="xc-avatar">{previousAccounts.find(entry=>entry.current)?.hasPicture?<img alt="" src={'/account/switcher/avatar/'+previousAccounts.find(entry=>entry.current)?.slot}/>:<UserRound size={17}/>}</span></button>}
-        </div>
+        </div>}
         {browserSignIn?<SignInQr key="browser" continuation={continuation} browser={browserSignIn} back={()=>setBrowserSignIn(null)}/>:qr&&canUseQr&&!signup?<SignInQr key="qr" continuation={continuation} back={()=>setQr(false)}/>:<>
         {choose?<><h1>{accountMessage('shSelectAccount','Select an account')}</h1><AccountSwitcher entries={previousAccounts} add={previousAccounts.length<3?'/signin?'+new URLSearchParams({...Object.fromEntries(query),addAccount:'1'}):undefined} destination={continuation??undefined} onError={onError}/></>:<>
         <h1>{signup?accountMessage('shCreateTitle','Create your X-Center ID'):accountMessage('shSignInTitle','Sign in to X-Center ID')}</h1>
         {(signup||!offerPasskey&&!ticket)&&<p>{signup?accountMessage('shCreateHelp','Choose your username, then save a passkey for it.'):accountMessage('shSignInHelp','Use your username or sign in directly with a passkey.')}</p>}
         {signup ? <form onSubmit={event=>{event.preventDefault();if(browserPasskeys)setBrowserSignIn({username,signup:true});else create(username);}}>
-          <label>{accountMessage('shUsername','X-Center username')}<input name="username" autoComplete="username" spellCheck={false}
+          <label>{accountMessage('shUsername','X-Center username')}<input name="username" autoComplete="username" spellCheck={false} autoCapitalize="none"
+            placeholder={nativeCancel?accountMessage('shYourUsername','Your username'):undefined}
             pattern={String.raw`[A-Za-z0-9._\-]{3,24}`} maxLength={24} required value={username} onChange={event=>setUsername(event.target.value)}/></label>
           <button type="submit" className="xc-button xc-primary xc-full" disabled={busy||!username.trim()}>
-            <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):accountMessage('shCreatePasskey','Choose username and create passkey')}<ArrowRight size={17}/>
+            <Fingerprint size={19}/>{busy?accountMessage('shWaitingPasskey','Waiting for your passkey…'):
+              nativeCancel?accountMessage('uiCreatePasskey','Create passkey'):accountMessage('shCreatePasskey','Choose username and create passkey')}
+            {!nativeCancel&&<ArrowRight size={17}/>}
           </button>
         </form> : <>
           {incoming?<div className="xc-stack">
@@ -343,17 +386,20 @@ function SignIn({signup,pending,notice,authenticate,beginUsername,submitCode,che
         {expired&&<p role="alert">{accountMessage('shExpiredHelp','This request expired. Choose another sign-in method or request a new code.')}</p>}
         {notice && <p className="xc-notice" role="alert">{notice}</p>}
         {!signup&&(ticket||emailLocked||notice)&&<a href={'mailto:support@'+identityDomain}>{accountMessage('shContactSupport','Contact support')}</a>}
-        {(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?accountMessage('shHaveAccount','Already have an account?'):accountMessage('shNewHere','New to X-Center?')}{' '}
+        {(!nativeCancel||!signup)&&(signup||!offerPasskey&&!ticket)&&<div className="xc-auth-footer">{signup?accountMessage('shHaveAccount','Already have an account?'):accountMessage('shNewHere','New to X-Center?')}{' '}
           <a href={(signup?'/signin':'/signup')+suffix}>{signup?accountMessage('shSignIn','Sign in'):accountMessage('shCreateAccount','Create an account')}</a></div>}
         </>}
         {!signup&&!ticket&&!offerPasskey&&canUseQr&&<button className="xc-button xc-secondary xc-full xc-auth-qr-action" type="button" disabled={busy} onClick={()=>{autofill.current?.abort();setQr(true);}}>
           <QrCode size={18}/> {accountMessage('shOtherDevice','Sign in on another device')}
         </button>}
         </>}
-      </div>
-    </div>
-    </div>
-  </div>;
+        {appPath&&app&&<form method="post" action={appPath+'?cancel=1'} onSubmit={()=>autofill.current?.abort()}>
+          <button className="xc-button xc-secondary xc-full" name="action" value="deny" disabled={busy}>
+            {accountMessage('cancel','Cancel')}
+          </button>
+        </form>}
+        {nativeCancel&&!busy&&<a href={nativeCancel} className="xc-button xc-secondary xc-full" onClick={()=>autofill.current?.abort()}>{accountMessage('cancel','Cancel')}</a>}
+  </SignInFrame>;
 }
 
 type NamedPasskey = {id:string;label:string};
@@ -455,8 +501,11 @@ function AccountWebApp(){
   useEffect(()=>{
     if(!sidebar)return;
     const previous=document.activeElement as HTMLElement|null;
-    const links=()=>Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a,button')??[]);
-    links()[0]?.focus();
+    const links=()=>Array.from(sidebarRef.current?.querySelectorAll<HTMLElement>('a,button:not(:disabled)')??[]);
+    const layout=matchMedia('(max-width:900px)');
+    const resized=()=>{if(!layout.matches)setSidebar(false);};
+    layout.addEventListener('change',resized);
+    (sidebarRef.current?.querySelector<HTMLElement>('a[aria-current=page]')??links()[0])?.focus();
     const key=(event:KeyboardEvent)=>{
       if(event.key==='Escape'){event.preventDefault();setSidebar(false);}
       if(event.key==='Tab'){
@@ -466,7 +515,11 @@ function AccountWebApp(){
       }
     };
     document.addEventListener('keydown',key);
-    return ()=>{document.removeEventListener('keydown',key);previous?.focus();};
+    return ()=>{
+      layout.removeEventListener('change',resized);
+      document.removeEventListener('keydown',key);
+      previous?.focus({preventScroll:true});
+    };
   },[sidebar]);
   const [preferences,setPreferences]=useState(()=>{try{return parsePreferences(localStorage.getItem(preferencesKey));}catch{return parsePreferences(null);}});
   setAccountLanguage(preferences.language);
@@ -577,14 +630,20 @@ function AccountWebApp(){
       if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setNotice(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setNotice(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      await refreshDownloads();
+    }
+    const abort=new AbortController();
+    const refreshDownloads=async()=>{
+      if(!live)return;
       const store=await import('./offline-music.web');
       await refreshStaleCopies(owner,()=>store.listOfflineTracks(owner),
-        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,new AbortController().signal,()=>{},copy.storage??'music'),
+        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,abort.signal,()=>{},copy.storage??'music'),
         ()=>live&&offlineVaultOwner()===owner&&!webOffline());
-    }
+    };
+    const unsubscribe=watchChangedCopies(owner,refreshDownloads);
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
-    return ()=>{live=false;clearInterval(timer);};
+    return ()=>{live=false;unsubscribe();abort.abort();clearInterval(timer);};
   },[account?.id,offline,locked,refreshing]);
   const [busy,setBusy]=useState(false);
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);
@@ -640,13 +699,12 @@ function AccountWebApp(){
   const mailRoute=/^mail\/[0-9a-f-]{36}$/.test(path);
   const next=path==='native-session'||path==='reauth'?window.location.pathname+window.location.search:
     new URLSearchParams(window.location.search).get('continue')??(friendReturn||(backupRoute||permissionRoute||mailRoute||profileSection?'/'+path:''));
-  const nativeReturn=/^\/native-session\?challenge=[A-Za-z0-9_-]{43}&state=[A-Za-z0-9_-]{43}(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
   const finderContinuation=/^\/files#finder-approval=[A-Za-z0-9_-]{43}(?:&account=[a-z0-9._-]{3,24})?(?:&callback_scheme=(?:authnjs-dashboard|xcenter-id))?$/;
   const finderTicket=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('finder-approval'):null;
   const finderAccount=path==='files'?new URLSearchParams(window.location.hash.slice(1)).get('account'):null;
   const fileContinuation=/^\/files(?:\?(?:folder=[0-9a-f-]{36}(?:&new=secure)?|new=secure))?$/;
   const fileDestination=path==='files'?window.location.pathname+window.location.search:'';
-  const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||/^\/interaction\/[A-Za-z0-9_-]{10,160}$/.test(next)||/^\/(?:app-approval|account-approval)\/[A-Za-z0-9_-]{43}$/.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)||fileContinuation.test(next)||finderContinuation.test(next)?next:finderTicket&&finderContinuation.test('/files'+window.location.hash)?'/files'+window.location.hash:fileContinuation.test(fileDestination)?fileDestination:null;
+  const continuation=/^\/friends#invite=(?:[A-Za-z2-9]{10}|[A-Za-z0-9_-]{32})$/.test(next)||/^\/profile\/(?:visibility|username|developer)$/.test(next)||/^\/reauth\?request=[A-Za-z0-9_-]{43}$/.test(next)||interactionReturn.test(next)||/^\/apps\/[A-Za-z0-9_-]{1,100}\/backups$/.test(next)||nativeReturn.test(next)||/^\/permissions\/[A-Za-z0-9_-]{1,100}$/.test(next)||/^\/mail\/[0-9a-f-]{36}$/.test(next)||fileContinuation.test(next)||finderContinuation.test(next)?next:finderTicket&&finderContinuation.test('/files'+window.location.hash)?'/files'+window.location.hash:fileContinuation.test(fileDestination)?fileDestination:null;
   const [emailToken,setEmailToken]=useState(()=>new URLSearchParams(window.location.hash.slice(1)).get('verify-email'));
   useEffect(()=>{
     const update=()=>setEmailToken(new URLSearchParams(window.location.hash.slice(1)).get('verify-email'));
@@ -656,10 +714,18 @@ function AccountWebApp(){
   const emailConfirmation=useRef<string|null>(null);
   const codeSubmission=useRef(false);
   const authDestination=emailToken?'/profile'+window.location.hash:continuation??'/dashboard';
+  const authorizing=!emailToken&&isAuthorization(window.location.pathname,next);
+  const resume=!adding&&!locked&&!!account?.profile&&!!continuation&&
+    (['','signin','signup','dashboard'].includes(path)||authorizing&&path==='profile');
+  const [returningToApp,setReturningToApp]=useState(false);
+  function continueSignIn(){
+    if(authorizing)setReturningToApp(true);
+    window.location.replace(authDestination);
+  }
   function accountIdentity(value:Account|null|undefined){return value?.id??value?.profile?.username??null;}
   async function load(){return loadSession();}
   async function loadSession(signal?:AbortSignal){
-    const result=await api('me',undefined,'GET',signal);
+    const result=await api('me',undefined,'GET',signal,authorizing);
     if(signal?.aborted)throw signal.reason;
 
     selectOfflineVaultOwner(!result.locked&&result.account?.profile?result.account.id:undefined,result.sessionExpiresAt);
@@ -918,8 +984,16 @@ function AccountWebApp(){
       await load();
     }).catch(error=>setNotice(localizedProblem(error.message)));
   },[path,emailToken,account,locked,adding]);
+  const needSignInAccounts=path===''||!dashboardRoute(new URL(window.location.href),location.origin)||account===null||emailLock;
   useEffect(()=>{
-    void api('switcher').then(result=>setBrowserAccounts(result.accounts)).catch(()=>{});
+    if(!needSignInAccounts)return;
+    const controller=new AbortController();
+    void api('switcher',undefined,'GET',controller.signal).then(result=>{
+      if(!controller.signal.aborted&&Array.isArray(result?.accounts))setBrowserAccounts(result.accounts);
+    }).catch(()=>{});
+    return ()=>controller.abort();
+  },[needSignInAccounts]);
+  useEffect(()=>{
     let settled=false;
     const owner=offlineVaultOwner();
     const eligible=owner&&offlineSessionExpiry(owner)&&!adding&&!continuation&&!emailToken&&
@@ -959,8 +1033,8 @@ function AccountWebApp(){
   },[account,locked,path,continuation,emailToken,signInAction]);
 
   useEffect(()=>{
-    if(!adding&&account?.profile&&continuation&&['','signin','signup','dashboard'].includes(path)) window.location.replace(authDestination);
-  },[adding,account?.profile,continuation,path,authDestination]);
+    if(resume)window.location.replace(authDestination);
+  },[resume,authDestination]);
 
   async function passkey(mode:'signup'|'login'|'add',value?:string){
     if(mode==='add'&&isDesktopDashboard){const key=await desktopAddPasskey();await load();return key as NamedPasskey;}
@@ -973,12 +1047,15 @@ function AccountWebApp(){
       throw error;
     }
     if(mode==='login')await reconcileLoginPasskeys(response.id);
-    await load();
+    // Authorization already has a validated destination. Loading the dashboard
+    // here used to race its session effect against the passkey redirect.
+    if(mode==='add'||!authorizing)await load();
     return result.passkey as NamedPasskey;
   }
   function login(mode:'signup'|'login',value?:string){
     setNotice('');setSignInAction(mode==='signup'?'signup':value?'username-passkey':'passkey');
     void passkey(mode,value).then(()=>{
+      if(mode==='login'&&authorizing)return continueSignIn();
       const target=mode==='signup'?'/profile':(emailToken?'/profile':'/dashboard');
       window.location.assign(target+(continuation?'?continue='+encodeURIComponent(continuation):'')+window.location.hash);
     }).catch(error=>setNotice(error?.name==='NotAllowedError'?accountMessage('shPasskeyCanceled','The passkey request was canceled. Try again when ready.'):localizedProblem(error?.message??accountMessage('shSignInFailed','Sign-in could not be completed.'))))
@@ -993,14 +1070,14 @@ function AccountWebApp(){
   async function checkIncoming(ticket:string,signal:AbortSignal){
     const result=await api('login/incoming/check',{ticket,addAccount:adding},'POST',signal);
     if(result.pending||signal.aborted)return false;
-    window.location.replace(authDestination);
+    continueSignIn();
     return true;
   }
   function submitCode(ticket:string,code:string){
     if(codeSubmission.current)return;
     codeSubmission.current=true;
     setSignInAction('code');setNotice('');
-    void api('login/code',{ticket,code,addAccount:adding}).then(()=>window.location.replace(authDestination))
+    void api('login/code',{ticket,code,addAccount:adding}).then(continueSignIn)
       .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>{codeSubmission.current=false;setSignInAction(null);});
   }
   const startupPanels=<>{intro&&<Intro close={dismissIntro}/>}
@@ -1044,6 +1121,8 @@ function AccountWebApp(){
   if(path==='reauth'&&desktopFolderTicket&&desktopFolderProof&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderTicket)&&/^[A-Za-z0-9_-]{43}$/.test(desktopFolderProof))return <FinderApproval ticket={desktopFolderTicket} proof={desktopFolderProof}/>;
   if(path==='reauth'&&nativeConfirmation)return <main className="xc-setup"><Logo href="/"/><Reauthenticate request={nativeConfirmation}/></main>;
 
+  if(authorizing&&(account===undefined||resume||returningToApp))return <AuthorizationSkeleton
+    label={accountMessage('shLoadingAuthorization','Loading authorization…')}/>;
   if(account===undefined)return <div className="xc-shell xc-loading-shell">
     <header className="xc-topbar"><Logo href="/"/><div className="xc-top-actions" aria-hidden="true"><span className="xc-skeleton-icon"/><span className="xc-skeleton-icon"/></div></header>
     <aside className="xc-side" aria-hidden="true"><Skeleton card={false} count={7} label={accountMessage('shLoadingNav','Loading navigation')}/></aside>
@@ -1074,7 +1153,7 @@ function AccountWebApp(){
       }).catch(error=>setNotice(localizedProblem(error.message)));
     }}>{accountMessage('shSignOut','Sign out')}</button>
     {notice&&<p role="alert">{notice}</p>}</main>;
-  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={()=>window.location.replace(authDestination)} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
+  if(!account||adding)return <><SignIn signup={path==='signup'} continuation={continuation} pending={signInAction} notice={notice} authenticate={username=>login('login',username)} beginUsername={beginUsername} submitCode={submitCode} checkIncoming={checkIncoming} create={username=>login('signup',username)} onAutofill={continueSignIn} adding={adding} previousAccounts={browserAccounts} onError={setNotice} onCancel={()=>window.location.replace(cancelAddAccount(continuation,new URLSearchParams(location.search).get('returnTo'),location.origin))}/>{startupPanels}</>;
 
   if(finderTicket&&/^[A-Za-z0-9_-]{43}$/.test(finderTicket)){
     if(finderAccount&&/^[a-z0-9._-]{3,24}$/.test(finderAccount)&&account.profile?.username!==finderAccount){
@@ -1100,7 +1179,7 @@ function AccountWebApp(){
     const state=params.get('state');
     const valid=!!challenge&&!!state&&
       nativeReturn.test(window.location.pathname+window.location.search);
-    return <div className="xc-setup"><Logo href="/"/><section className="xc-card xc-pad xc-stack">
+    return <SignInFrame mobile>
       <h1>{accountMessage('shDeviceSignIn','Sign in to X-Center ID on your device')}</h1>
       <div className="xc-native-consent-account"><small>{accountMessage('shSigningInAs','Signing in as')}</small><button className="xc-native-account-choice" aria-label={accountMessage('shSwitchAccount','Switch account')} onClick={()=>setSwitching(!switching)}><span className="xc-avatar">{account.profile.hasPicture?<img src="/account/avatar" alt=""/>:<UserRound size={20}/>}</span><span><strong>{account.profile.givenName} {account.profile.surname}</strong><small>@{account.profile.username}</small></span><ChevronRight size={20}/></button><TrustBadges verified={account.verified} admin={account.admin}/></div>
       {valid?<button className="xc-button xc-primary" disabled={busy} onClick={()=>{
@@ -1112,9 +1191,9 @@ function AccountWebApp(){
           .catch(error=>setNotice(localizedProblem(error.message))).finally(()=>setBusy(false));
       }}>{accountMessage('shReturnApp','Return to the app')} <ArrowRight size={17}/></button>:<p>{accountMessage('shStartFromApp','Start sign-in from the X-Center ID app.')}</p>}
       {valid&&!busy&&switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} destination={continuation??'/dashboard'} add={browserAccounts.length<3?'/signin?addAccount=1&continue='+encodeURIComponent(continuation!):undefined} onError={setNotice}/>}
-      <a className="xc-button xc-secondary" href="/dashboard">{accountMessage('cancel','Cancel')}</a>
+      {!busy&&<a className="xc-button xc-secondary" href={nativeSessionCancellation(continuation)??'/dashboard'}>{accountMessage('cancel','Cancel')}</a>}
       {notice&&<p role="alert">{notice}</p>}
-    </section></div>;
+    </SignInFrame>;
   }
   if(path==='reauth')return <main className="xc-setup"><Logo href="/"/><Reauthenticate
     request={new URLSearchParams(window.location.search).get('request')??undefined}
@@ -1153,7 +1232,7 @@ function AccountWebApp(){
   </>;
   else if(page==='permissions')content=<PermissionsPage client={permissionClient} offline={!!offline}/>;
   else if(page==='devices')content=null;
-  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage owner={account.id!} outbox={offlineSessionExpiry(account.id!)?()=>webUploadStore(account.id!):undefined} key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)'}}/></section>;
+  else if(page==='calendar'||page==='contacts')content=<section className="xc-card xc-pad"><DirectoryPage owner={account.id!} outbox={offlineSessionExpiry(account.id!)?()=>webUploadStore(account.id!):undefined} key={account.id+page} kind={page} offline={offline} cached={async path=>(await import('./offline-music.web')).readWebDashboardRead(account.id!,account.id+'/screen/'+path)} request={api} colors={webDirectoryColors}/></section>;
   else if(page==='items')content=<TrackedItems key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink, currentColor)',muted:'var(--muted, currentColor)',line:'var(--line, #8888)',accent:'#4167c4'}}/>;
   else if(page==='friends')content=<FriendsPage/>;
   else if(page==='files'||page==='storage')content=<FilesPage
@@ -1171,20 +1250,25 @@ function AccountWebApp(){
   else if(page==='security')content=<><Security account={account} update={load} addPasskey={()=>passkey('add')}/><AccountActivity key={account.profile?.username}/></>;
   else if(page==='support')content=<SupportPage offline={!!offline}/>;
   else if(page==='admin')content=account.admin?<AdminPage/>:<section className="xc-card xc-pad">{accountMessage('nfAdminRequired',"Administrator access is required.")}</section>;
-  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
+  else if(page==='developer')content=<section className="xc-card xc-pad"><DeveloperPortal owner={account.id} back={()=>{if(!navigateDashboard(new URL('/apps',location.origin)))window.location.assign('/apps');}}/></section>;
   else if(page==='apps')content=null;
   else if(page==='settings'&&dev&&developerPanel.open)content=<section className="xc-card xc-pad xc-stack">
     <button className="xc-button xc-secondary xc-self-start" type="button" onClick={developerPanel.hide}><ArrowLeft size={16}/> {accountMessage('uiBackToSettings',"Back to Settings")}</button>
-    <h2>{accountMessage('uiDeveloperOptions',"Developer Options")}</h2><ContainerPreferences developer/>
+    <h2>{accountMessage('uiDeveloperOptions',"Developer Options")}</h2><ContainerPreferences developer key={account.id} owner={account.id}/>
     <button className="xc-button xc-secondary xc-self-start" onClick={()=>setRenderScreenshots(true)}>{accountMessage('uiRenderScreenshots',"Render screenshots")}</button>
     <a href="/samples">{accountMessage('uiOpenSampleIntegrations',"Open sample integrations")}</a>
     <button className="xc-button xc-secondary xc-self-start" onClick={()=>setSampleMode(!sampleMode)}>{sampleMode?accountMessage('uiExitSampleDashboard',"Exit sample dashboard"):accountMessage('uiOpenSampleDashboard',"Open sample dashboard")}</button>
     {sampleMode&&<div className="xc-sample"><span className="xc-pill">{accountMessage('uiSampleData',"Sample data")}</span><h2>{accountMessage('uiSampleDashboard',"Sample dashboard")}</h2>
       {Object.entries(sample).map(([section,items])=><div key={section}><h3>{section}</h3>{items.map(item=><p key={item.id}>{item.title} · {item.detail}</p>)}</div>)}</div>}
   </section>;
-  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><TrackedItems settings key={account.id} offline={!!offline} request={api} colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'#4167c4'}}/>{account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings key={account.id??account.profile?.username}/><section className="xc-card xc-pad">
+  else if(page==='settings')content=<><PreferenceControls value={preferences} change={changePreferences}/><SignInGroups owner={account.id} key={'groups-'+account.id}/>
+    {account.id&&<AccountNotifications key={'alerts-'+account.id} owner={account.id} offline={!!offline}
+      request={(path,data,signal)=>api(path,data,undefined,signal)}
+      preview={paint=>previewDashboardReads([notificationPath],([snapshot])=>paint(snapshot),account.id)}
+      colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'var(--accent, #4167c4)'}}/>}
+    {account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings offline={!!offline} key={(account.id??account.profile?.username)+':'+!!offline}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>{accountMessage('shInternetAccounts','Internet Accounts')}</span><a className="xc-button xc-secondary" href="/mail-clients">{accountMessage('shManageInternet','Manage Internet Accounts')}</a></div>
-    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{accountMessage('shDesktopHelp','Finder access, background operation and launch at login.')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
+    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{/Macintosh/.test(navigator.userAgent)?accountMessage('shDesktopHelp','Finder access, background operation and launch at login.'):accountMessage('shDesktopUpdates','Dashboard updates')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
       <div>
         <strong>{accountMessage('shApp','X-Center ID app')}</strong>
@@ -1192,7 +1276,7 @@ function AccountWebApp(){
       </div>
       <a className="xc-button xc-secondary" href="xcenter-id://settings">{accountMessage('shOpenInApp','Open in app')}</a>
     </div>}
-    <ContainerPreferences/><div className="xc-list-row"><span>{accountMessage('shFeedback','Feedback and support')}</span><a className="xc-button xc-secondary" href="/support">{accountMessage('shContactSupport','Contact support')}</a></div>
+    <ContainerPreferences key={account.id} owner={account.id}/><div className="xc-list-row"><span>{accountMessage('shFeedback','Feedback and support')}</span><a className="xc-button xc-secondary" href="/support">{accountMessage('shContactSupport','Contact support')}</a></div>
     <div className="xc-list-row"><div className="xc-row-head"><CircleHelp size={22}/><div><strong>{accountMessage('shIntro','Introduction')}</strong><p>{accountMessage('shIntroHelp','See how your X-Center ID works.')}</p></div></div><button className="xc-button xc-secondary" onClick={()=>setIntro(true)}>{accountMessage('shViewIntro','View introduction')}</button></div>
     <div className="xc-list-row"><strong>{accountMessage('shVersionHistory','Version history')}</strong><a className="xc-button xc-secondary" href="/changelog?from=settings">{accountMessage('shViewChangelog','View changelog')}</a></div>
     <div className="xc-list-row"><div><strong>{accountMessage('diagVersion','App version')}</strong><p>{accountMessage('shWebApp','X-Center ID for web')}</p><WebBuildRevision/></div>
@@ -1234,7 +1318,7 @@ function AccountWebApp(){
   </>;
 
   return <WebAudioContext.Provider value={webAudio}><div className="xc-shell">
-    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?accountMessage('shCloseSidebar','Close page sidebar'):accountMessage('shOpenSidebar','Open page sidebar')} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<small role="status">{accountMessage('refreshing','Refreshing…')}</small>}
+    <header className="xc-topbar"><button className="xc-icon-link xc-menu-toggle" aria-label={sidebar?accountMessage('shCloseSidebar','Close page sidebar'):accountMessage('shOpenSidebar','Open page sidebar')} aria-expanded={sidebar} onClick={()=>setSidebar(!sidebar)}><Menu size={23}/></button><Logo href="/dashboard"/><div className="xc-top-actions">{refreshing&&<span role="status" className="xc-nav-refresh"><LoaderCircle size={17} aria-hidden="true"/><span className="xc-sr">{accountMessage('refreshing','Refreshing…')}</span></span>}
       {webPlayback.playing&&webPlayback.track&&
         <button
           type="button"
@@ -1269,11 +1353,11 @@ function AccountWebApp(){
         {account.admin&&<a href="/admin" aria-current={page==='admin'?'page':undefined}><ShieldCheck size={19}/><span>{accountMessage('shAdmin','Administration')}</span></a>}
       </nav>
       <div className="xc-sidebar-account">
-        {switching&&<AccountSwitcher entries={browserAccounts.filter(entry=>!entry.current)} add={browserAccounts.length<3?addAccountHref(location.href,location.origin):undefined} onError={setNotice}/>}
         <div className="xc-sidebar-account-row">
-          <button type="button" className="xc-sidebar-profile" aria-expanded={switching} onClick={()=>setSwitching(!switching)}>
+          <button type="button" className="xc-sidebar-profile" aria-expanded={switching} aria-controls={switching?'xc-other-accounts':undefined} onClick={()=>setSwitching(!switching)}>
             <span className="xc-avatar">{picture?<img src={picture} alt=""/>:<UserRound size={18}/>}</span><span>@{profile.username}</span>
           </button>
+          {switching&&<SidebarAccounts key={account.id} add={addAccountHref(location.href,location.origin)} close={setSwitching}/>}
           <button type="button" className="xc-icon-link" aria-label={accountMessage('shSignOut','Sign out')} title={accountMessage('shSignOut','Sign out')}
             onClick={()=>{
       webAudio.stop();

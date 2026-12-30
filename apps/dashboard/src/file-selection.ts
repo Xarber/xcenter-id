@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {accountMessage,localizedProblem} from './account-locale';
 
-export type SelectionItem={id:string;name:string;folder?:boolean;secure?:boolean};
+export type SelectionItem={id:string;name:string;folder?:boolean;secure?:boolean;hidden?:boolean};
 export function useFileSelection(scope:string) {
   const [selection,setSelection]=useState<Set<string>|null>(null);
   const [working,setWorking]=useState(false);

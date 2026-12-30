@@ -1,7 +1,8 @@
 import {useEffect,useRef,useState} from 'react';
 import {Contact} from 'expo-contacts';
 import * as SecureStore from 'expo-secure-store';
-import {Pressable,Text,View} from 'react-native';
+import {Text,View} from 'react-native';
+import NativeActionButton from './NativeActionButton';
 import type {DashboardTheme} from './native-surfaces';
 import {accountMessage} from './account-locale';
 
@@ -46,13 +47,11 @@ export default function FriendContactLink({linkKey,colors}:{
 
   return <View style={{gap:4}}>
     {linked&&<Text style={{color:colors.muted}}>{accountMessage('dcLinked','Contact linked on this device')}</Text>}
-    <View style={{flexDirection:'row',flexWrap:'wrap',gap:12}}>
-      <Pressable accessibilityRole="button" disabled={busy} onPress={()=>void change()}>
-        <Text style={{color:colors.accent,paddingVertical:8}}>{linked?accountMessage('dcChange','Change device contact'):accountMessage('dcLink','Link device contact')}</Text>
-      </Pressable>
-      {linked&&<Pressable accessibilityRole="button" disabled={busy} onPress={()=>void change(true)}>
-        <Text style={{color:colors.accent,paddingVertical:8}}>{accountMessage('clUnlink','Unlink contact')}</Text>
-      </Pressable>}
+    <View style={{flexDirection:'row',alignItems:'center',gap:8}}>
+      <NativeActionButton colors={colors} label={linked?accountMessage('dcChange','Change device contact'):accountMessage('dcLink','Link device contact')}
+        style={{flexShrink:1}} disabled={busy} icon="phone-portrait-outline" onPress={()=>void change()}/>
+      {linked&&<NativeActionButton colors={colors} disabled={busy} iconOnly icon="unlink-outline"
+        label={accountMessage('clUnlink','Unlink contact')} onPress={()=>void change(true)}/>}
     </View>
     {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
   </View>;

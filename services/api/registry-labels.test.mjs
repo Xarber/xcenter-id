@@ -5,7 +5,7 @@ import {existsSync,mkdtempSync,readFileSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {DatabaseSync} from 'node:sqlite';
+import {DatabaseSync} from './fixtures/database.mjs';
 import {profileEnvelope} from './account-metadata.mjs';
 import {openRegistry} from './registry.mjs';
 import {stageRegistryLabels} from './stage-registry-labels.mjs';
@@ -122,7 +122,7 @@ test('existing registries keep their old format on ordinary startup and damaged 
   openRegistry(source).close();
   const registry=openRegistry(source,key);
   try{seed(registry);}finally{registry.close();}
-  assert.ok(readFileSync(source).includes(brand));
+  assert.equal(readFileSync(source).includes(brand),false);
   const db=new DatabaseSync(source);
   db.exec('DELETE FROM clients');
   db.close();
@@ -140,4 +140,26 @@ test('an interrupted conversion never replaces the source or a previously publis
   await assert.rejects(stageRegistryLabels(root,destination,key),/binding/);
   assert.deepEqual(readFileSync(source),before);
   assert.ok(!existsSync(output));
+});
+
+test('legacy staging preserves encrypted group labels and rejects a substituted trigger',async t=>{
+  const {root,source,destination,output}=fixture(t);
+  openRegistry(source).close();
+  const registry=openRegistry(source,key);
+  const title='Private travel suite';
+  try{
+    const id=seed(registry);
+    assert.ok(registry.signInGroups.change(owner,{action:'save',name:title,apps:[id]}));
+  }finally{registry.close();}
+  assert.ok(!readFileSync(source).includes(title));
+  await stageRegistryLabels(root,destination,key);
+  assert.ok(!readFileSync(output).includes(title));
+  const result=openRegistry(output,key);
+  try{assert.equal(result.signInGroups.group('maps',owner).name,title);}
+  finally{result.close();}
+  const db=new DatabaseSync(source);
+  db.exec('DROP TRIGGER signin_client_removed; CREATE TRIGGER signin_client_removed AFTER DELETE ON clients BEGIN SELECT 1; END');
+  db.close();
+  await assert.rejects(stageRegistryLabels(root,join(root,'second'),key),/Unknown/);
+  assert.ok(!existsSync(join(root,'second','apps.sqlite')));
 });

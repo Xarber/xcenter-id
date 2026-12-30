@@ -75,6 +75,18 @@ class Recovery(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Relationship"):
             self.verify()
 
+    def test_missing_or_unrecognized_cipher(self):
+        for cipher in ["future-format", "xid-pages-v1"]:
+            self.seal()
+            self.receipt.write_text(self.receipt.read_text()+f"encryption={cipher}\n")
+            with self.assertRaises(ValueError):
+                self.verify(legacy=True)
+        with self.assertRaises(ValueError):
+            self.verify(verifier=self.data)
+        self.seal()
+        with self.assertRaises(ValueError):
+            self.verify(verifier=self.data)
+
     def test_unexpected_and_missing_files(self):
         unexpected = self.snapshot / "extra"
         unexpected.symlink_to(self.data)

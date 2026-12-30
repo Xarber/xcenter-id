@@ -2,7 +2,7 @@ import {
   validateReleaseSequence
 } from './web-bundle.mjs';
 
-// Testing keeps its existing range. The production workflow has its own run counter.
+// The combined preview order stays below the separate production counter.
 const productionSequenceBase=100_000_000;
 
 export function ciReleaseSequence(runNumber,attempt,production=false){
