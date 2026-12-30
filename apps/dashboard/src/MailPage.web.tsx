@@ -1,19 +1,19 @@
+import {MailReader} from './MailReader.web';
 import MailActions from './MailActions.web';
 import {mailSelection} from './mail-message';
 import Skeleton from './Skeleton.web';
 import {LocalMailDrafts,useLocalMailDrafts} from './LocalMailDrafts';
 import {offlineSessionExpiry,webUploadStore} from './offline-music.web';
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {BadgeCheck,Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,ShieldCheck,X} from 'lucide-react';
+import {Bold,ChevronLeft,Forward,Italic,Mail,MailPlus,Paperclip,Reply,X} from 'lucide-react';
 import {useConfirmDialog} from './dialog-model';
 import {accountMessage,formatAccountMessage,localizedProblem} from './account-locale';
-import type {MailMessage,PrivateAddress} from './mail-message';
+import type {MailDetail,PrivateAddress} from './mail-message';
 import {formatBytes} from './storage-summary';
 import {api,webOffline,previewDashboardReads,fileAsBase64,type Account} from './web-account';
-import {MailboxList,folderLabel,type MailFolder,type MailSummary,type MailboxResult,type MailChange} from './MailboxList.web';
+import {MailboxList,folderLabel,type MailFolder,type MailboxResult,type MailChange} from './MailboxList.web';
 
 const notice=(error:unknown)=>error instanceof Error?localizedProblem(error.message):localizedProblem('Could not complete this action.');
-const date=(value:number)=>new Date(value).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
 const mailLocation=()=>/^\/mail\/([0-9a-f-]{36})$/.exec(window.location.pathname)?.[1]??null;
 
 export default function MailPage({ account }:{account:Account}) {
@@ -28,7 +28,7 @@ export default function MailPage({ account }:{account:Account}) {
   const [failure,setFailure]=useState('');
   const [status,setStatus]=useState('');
   const [messageId,setMessageId]=useState(mailLocation);
-  const [loaded,setLoaded]=useState<{id:string;message:MailSummary&MailMessage&{address?:string;toAddress?:string;formatted?:boolean;hasHtml?:boolean}}|null>(null);
+  const [loaded,setLoaded]=useState<{id:string;message:MailDetail}|null>(null);
   const open=loaded?.id===messageId?loaded:null;
   const [draftId,setDraftId]=useState('');
   const [premiumAliases,setPremiumAliases]=useState(false);const [aliasName,setAliasName]=useState('');const [creatingAlias,setCreatingAlias]=useState(false);
@@ -295,6 +295,7 @@ export default function MailPage({ account }:{account:Account}) {
     {messageId&&<button className="xc-button xc-secondary xc-self-start" onClick={()=>{setStatus('');returnToInbox();}}><ChevronLeft size={17}/> {accountMessage('uiBackToMail',"Back to mail")}</button>}
     {messageId&&!open&&!status&&<Skeleton kind="detail" label={accountMessage('uiLoadingMessage',"Loading message")}/>}
     {open&&<article className="xc-mail-reader xc-stack">
+      <MailReader key={open.id} message={open.message}>
       <div className="xc-mail-reader-actions xc-actions">
         {account.canSendMail&&(!offline||localDrafts.enabled&&(open.message.folder!=='Drafts'||!open.message.attachments.length))&&(open.message.folder==='Drafts'?<button className="xc-button xc-primary" disabled={busy} onClick={()=>void resumeDraft()}>{accountMessage('nfEditDraft',"Edit draft")}</button>:<>
           <button className="xc-button xc-secondary" onClick={()=>quoteMessage(false)}><Reply size={17}/> {accountMessage('nfReply',"Reply")}</button>
@@ -303,13 +304,7 @@ export default function MailPage({ account }:{account:Account}) {
           selection={mailSelection([open.message],[open.id],open.message.folder)}
           perform={action=>action==='delete'?void deleteMessages([open.id]):void changeMessages([open.id],action)}/>}
       </div>
-      <header className="xc-stack xc-mail-envelope">
-        <h3>{open.message.subject||accountMessage('noSubject','(No subject)')}</h3>
-        <div><strong>{open.message.from||accountMessage('nfUnknownSender','Unknown sender')}</strong>{open.message.to&&<p>{formatAccountMessage('nfToAddress',{address:open.message.to})}</p>}</div>
-        {open.message.received>0&&<time dateTime={new Date(open.message.received).toISOString()}>{date(open.message.received)}</time>}
-        <div className="xc-actions">{open.message.badges?.verified&&<span className="xc-pill"><BadgeCheck size={16}/> {accountMessage('nfVerifiedSender',"Verified sender")}</span>}{open.message.badges?.admin&&<span className="xc-pill"><ShieldCheck size={16}/> {accountMessage('nfAdministrator',"Administrator")}</span>}</div>
-      </header>
-      <div className="xc-mail-body">{open.message.text||accountMessage('uiMessageNoBody','This message has no text body.')}</div>
+      </MailReader>
       {!offline&&!!open.message.attachments.length&&<section aria-label={accountMessage('nfAttachments',"Attachments")} className="xc-stack">{open.message.attachments.map(file=><a className="xc-button xc-secondary xc-self-start" key={file.index} href={'/account/inbox/'+open.id+'/attachments/'+file.index}><Paperclip size={16}/> {file.name} · {formatBytes(file.size)}</a>)}</section>}
       {!offline&&<a href={'/account/inbox/'+open.id}>{accountMessage('downloadEmail','Download original email')}</a>}
     </article>}

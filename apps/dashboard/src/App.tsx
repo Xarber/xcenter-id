@@ -976,7 +976,7 @@ function NativeAccount() {
               {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
             </View>
           </SignInFrame>:
-          <>{!screenRoute.detail&&!hasStackTitle&&<>
+          <>{!screenRoute.detail&&!hasStackTitle&&!(tab[0]==='mail'&&(account.canReceiveMail||account.canSendMail))&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
           {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>:offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}</Text>}
@@ -1172,6 +1172,7 @@ function NativeAccount() {
         nativeRouteKey(item),nativeEvent.dismissCount,id
       )}
       headerConfig={{hidden:index===0,title:item.detail?.kind==='contact'?accountMessage('dxContact','Contact'):
+        item.detail?.kind==='mail-settings'?accountMessage('mailSettings','Addresses and limits'):
         item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):navigationLabel(item.page,pageById[item.page][1]),backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>
       {(

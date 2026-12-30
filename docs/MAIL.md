@@ -54,7 +54,7 @@ Both account clients can open a message inside Mail, download individual attachm
 
 On web, opening a message uses an individual `/mail/<id>` URL. A reload or a completed sign-in returns to the message. The server authorizes the message request against the signed-in account. Native opens a dedicated reader and supports returning to the same inbox.
 
-The API parses bounded incoming MIME and returns plaintext. HTML-only messages are converted to text, without image loading or raw HTML. Native and web use the same API. The original message remains available for use in an external client. Incoming MIME support does not enable rich outbound composition, public SMTP delivery or IMAP. [MailParser documentation](https://nodemailer.com/extras/mailparser)
+The owner-only reader uses [MailParser](https://nodemailer.com/extras/mailparser) to separate message parts. The dashboard renders safe formatting from a small document model. **Show plain text** opens the text alternative. The original MIME file is still available for an external client. See [the reading rules](#reading-a-message).
 
 On 17 November the full API suite passed 16 tests, including anonymous and cross-account access denial, download headers, MIME rendering, origin checks and owner-scoped deletion. The Expo dashboard typecheck passed. Public TCP 25 still refused connections, and DNS showed no dedicated MX for the two receiving subdomains. The new reader has not been staged or physically tested.
 
@@ -133,7 +133,7 @@ Use mailbox-specific TLS credentials with the [SDK mail transport guide](https:/
 
 **Mail** opens within the dashboard. Use Inbox, Archive, Sent, Drafts, Junk, Trash, All mail or a custom folder. All mail omits Junk and Trash. Search the selected folder by sender, recipient, subject or message text. Filter by read state, flag or attachment and sort by date, subject, sender or size. The list shows up to 50 messages per page. Opening mail marks it read. Reader and bulk actions update the same flags and folders used by IMAP. Trash can be restored to Inbox, moved to another folder or permanently deleted after confirmation. Empty custom folders can be deleted without removing any mail.
 
-The reader displays plain text, trusted-sender badges and attachment downloads. Remote images and email HTML do not run in the dashboard. Reply and Forward fill the existing composer with quoted text. Save draft stores the MIME message in Drafts, where it can be reopened on the website or via IMAP. Web supports one recipient and one attachment up to 256 KiB. Drafts created with richer formatting or larger attachments can be finished in the external mail client. Successfully sent dashboard mail is copied to Sent. If the copy fails, the dashboard reports delivery success and the missing copy so the sender does not retry unnecessarily. Mail clients still manage their own Sent copies using IMAP APPEND.
+The reader displays the subject, sender name and address, trust badges, formatted or plain text and attachment downloads. It never loads remote images or runs the sender’s HTML. Reply and Forward fill the existing composer with quoted text. Save draft stores the MIME message in Drafts, where it can be reopened on the website or via IMAP. Web supports one recipient and one attachment up to 256 KiB. Drafts created with richer formatting or larger attachments can be finished in the external mail client. Successfully sent dashboard mail is copied to Sent. If the copy fails, the dashboard reports delivery success and the missing copy so the sender does not retry unnecessarily. Mail clients still manage their own Sent copies using IMAP APPEND.
 
 The browser uses the existing signed-in account routes. Folder-aware `GET /account/inbox?folder=INBOX` accepts `folder=*` for All mail, plus `q`, `filter`, `sort` and `offset`, and returns folder counts and message SHA-256 metadata. `PATCH /account/inbox` takes `ids` plus `action` (`move`, `read` or `flagged`) and a target `folder` or boolean `enabled`. Folder and draft writes use `POST /account/inbox/folders` and `POST /account/inbox/drafts`. Dashboard permanent deletion includes `folder: "Trash"`, checked within the deletion statement. The earlier inbox contract remains available for existing installed versions. All routes verify account ownership independently of the UI. Mutations require the dashboard origin or a validated native account-manager session, plus the request marker.
 
@@ -163,3 +163,25 @@ The message and its receipt commit in one transaction. A keyed digest binds the 
 The dashboard uses `mailSelection` to intersect selected IDs with the current visible page. `mailCommands` produces the choices for the reader and the bulk toolbar in web, desktop and native. Changing the page or filter cannot silently include earlier rows in an operation. Select all applies to the visible page. A partial selection has a mixed check state.
 
 Read and star controls toggle the current value for uniform selections. For a mixture, a picker lets the user choose the result. The picker for moves excludes the source, Drafts, Sent and the aggregate view. Inbox replaces Archive when restoring from Archive. In the single-message reader Inbox is also available for Trash and Junk. Permanent deletion still requires confirmation. All writes still use the authenticated mail routes. The offline list remains read-only. Browsers return focus to the invoking control on dismissal and native pickers discard actions if the selection changed.
+
+
+## Reading a message
+
+In the mobile Mail tab, tap the current folder to change it. Use the search key to submit a search and the adjacent filter for unread, flagged and other views. Clear an active filter or custom sort from its chip. Long-press a message to start selecting, or use **Mailbox options → Select messages**. The same menu contains sort order, refresh, folder actions, **Addresses and limits** and **Mail clients**. Addresses opens on the Mail navigation stack. Reply and forward share a single icon toolbar with read state, flag, archive, move and trash. Offline keeps the cached list and reader available, including locally supported draft actions.
+
+The existing authenticated GET at `/account/inbox/{id}/view` returns the text body, addresses, subject, attachment descriptors and original-message digest as before. The following presentation fields are additive.
+
+| Field | Meaning |
+| --- | --- |
+| `badges.verified`, `badges.admin` | Boolean values derived from the mailbox receipt. Older cached numeric 0 and 1 are normalized at display time. |
+| `sender.name` | Parsed display name for a single author. The address stays visible in the header. |
+| `sender.service` | Optional `security` or `support` identifier for an authenticated service address. |
+| `sender.picture` | Optional bounded JPEG data URL from the publicly available picture of a trusted primary mailbox. Other senders have initials or a generic icon. |
+| `formattedBody` | Optional version 1 document. Omitted if the HTML part is absent, unusable or over budget. |
+| `hasHtml`, `formatted` | Presence of an HTML part and the separate composer draft marker respectively. Neither confers trust. |
+
+`services/api/mail-reader.mjs` walks the HTML with htmlparser2. The result contains only blocks and text runs. Paragraphs, headings, lists, quotations, code, dividers, emphasis and eligible HTTPS actions can be displayed. Tables become reading-order blocks. CSS rules, remote resources, forms, scripts and arbitrary markup never reach the renderer. The original file is available when a sender’s precise layout is important. A link to another host displays its destination. Verified notices omit duplicate branding and headings already present above the message.
+
+`apps/dashboard/src/mail-reader.ts` validates link destinations again, adapts older entries and selects fallbacks. `MailReader.web.tsx` serves browsers and desktop. `NativeMailReader.tsx` and `NativeMailbox.tsx` use native text, images and controls. Existing stored messages get the new presentation when fetched. An offline entry cached before the update remains readable as text until refreshed. The app-facing permissions and mail protocols are unchanged.
+
+[Regression checks and platform evidence](reports/mail-reader-2026-12-30.md)

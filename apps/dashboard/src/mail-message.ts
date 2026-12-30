@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {accountMessage} from './account-locale.ts';
+import type {MailDocument, MailSender} from './mail-reader.ts';
 
 export type MailMessage = {badges?:{verified:boolean;admin:boolean};
+  sender?: MailSender;
+  formattedBody?: MailDocument;
   from: string;
   subject: string;
   text: string;

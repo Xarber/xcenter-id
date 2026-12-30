@@ -35,7 +35,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Friends and file sharing](FRIENDS.md) covers invitations, grants and revocation.
 - [Support and moderation](SUPPORT.md) covers administrator actions, feedback and external intake.
 - [Calendar, Reminders and Contacts](DAV.md) covers [checkable tasks in the day view](DAV.md#reminders-in-calendar), contact cards, photos, custom labels, event reminders, DAV configuration, per-collection app access and friend links. See the [1.12.0 browser checks and screenshots](reports/testing-2026-12-23.md).
-- [Mail delivery](MAIL.md) records SMTP, verification and address reservations.
+- [Mail delivery and reading](MAIL.md) covers SMTP, address verification, inbox controls and formatted mail. [Reader checks](reports/mail-reader-2026-12-30.md) cover rendering and offline access.
 - [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
 
 - [Branding](BRANDING.md) describes the original identity-card icon.

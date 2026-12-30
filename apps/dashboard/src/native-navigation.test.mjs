@@ -56,3 +56,12 @@ test('sidebar pushes secondary pages above their real tab root',()=>{
   }
   for(const page of primaryTabIds)assert.deepEqual(sidebarNativeRoutes(page,page),[nativeRoute(page)]);
 });
+
+test('mail addresses open on the Mail stack and return to the same folder view',()=>{
+  const inbox=nativeRoute('mail');
+  const settings={...inbox,detail:{kind:'mail-settings'}};
+  const stack=pushNativeRoute([inbox],settings,nativeRouteKey(inbox));
+  assert.equal(stack.length,2);
+  assert.equal(primaryTabFor(settings.page),'mail');
+  assert.deepEqual(dismissNativeRoute(stack,nativeRouteKey(settings)),[inbox]);
+});
