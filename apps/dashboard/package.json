@@ -57,7 +57,7 @@
   },
   "overrides": {
     "@expo/fingerprint": {
-      "minimatch": "11.0.10"
+      "minimatch": "11.0.31"
     },
     "simple-plist": {
       "plist": "5.0.1"

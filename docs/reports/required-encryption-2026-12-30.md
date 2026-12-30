@@ -9,3 +9,5 @@
 - Prior adapter failures included a busy transaction while mutating a live cursor and incompatible snapshot commands. Bounded mutation reads and a verified logical copy replaced those operations. Transfer, registry, permission, token, DAV, profile, mail and backup regressions run against the keyed driver. Disk encryption features were not modified.
 
 Runtime activation, external historical copies, optional ADP hardware assurance, signed OTA propagation and the complete deployment check are separate from this report.
+
+The release dependency review also replaced flagged desktop packaging and Expo fingerprint dependencies. Fresh SSD installs using the lockfiles reported zero audit advisories for the API, desktop and dashboard graphs. The 445 desktop and 289 dashboard tests passed. An obsolete PWA test fixture initially rejected the signed update notes asset. The corrected fixture requires that asset, rejects a version mismatch and verifies a complete matching retry before activation.
