@@ -85,7 +85,7 @@ jobs:
           product=$(find "$RUNNER_TEMP/xcenter-id-ios/Build/Products" -maxdepth 2 -name '*.app' -print -quit)
           test -d "$product"
           executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$product/Info.plist")
-          xcrun lipo -verify_arch arm64 "$product/$executable"
+          bash "$GITHUB_WORKSPACE/scripts/verify-apple-binary.sh" "$product/$executable" arm64
           expected_icon="$(node -p 'require("node:path").basename(require("./app.json").expo.ios.icon, ".icon")')"
           compiled_icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName' "$product/Info.plist")"
           test "$compiled_icon" = "$expected_icon"
