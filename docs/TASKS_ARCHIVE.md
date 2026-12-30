@@ -10196,3 +10196,5 @@ Basic encryption must always be enabled for every data kind, independently of cl
 - 30 December 2026 · AUTHN-388 / 389. Encrypted the active state and backups and installed the sealed service-export boundary. [Storage checks](reports/required-encryption-2026-12-30.md). AUTHN-387 adds native entry at 6d3f596. Optional device protection is still a distinct acceptance item.
 
 **AUTHN-387 · 30 December 2026.** [iOS continuity](reports/continuity-2026-12-30.md#mid-save-outage-and-reconnect-on-ios) includes the interrupted save and a second offline edit. Separate installed release and update checks remain on the active ledger.
+
+**AUTHN-387 / 390 / 391 · 30 December 2026.** [Android cold start, edit replay and mobile sign-in](reports/continuity-2026-12-30.md#android-cold-start-and-edit-replay) exercised the approved layouts and a cross-device QR approval on isolated clients. Release evidence is tracked in the active queue.

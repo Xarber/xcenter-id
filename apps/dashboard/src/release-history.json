@@ -2,7 +2,7 @@
   {
     "version": "1.19.0",
     "date": "2026-12-30",
-    "revision": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
+    "revision": "7344fcc2038f584075b2303b86a261a4a0b2024f",
     "title": "Updates, privacy and offline reading",
     "status": "Development",
     "features": [
@@ -20,6 +20,11 @@
         "storage",
         "Keep reading offline",
         "Stay in a downloaded file when the connection drops or comes back."
+      ],
+      [
+        "key",
+        "Sign in on mobile",
+        "Open a QR code in the app and approve it on a device where you’re already signed in."
       ]
     ],
     "fixes": [

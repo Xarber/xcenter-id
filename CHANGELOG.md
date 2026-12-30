@@ -12,6 +12,7 @@ Development
 - **Check for updates**. See what changed and choose when to restart for a compatible update.
 - **Encrypted service downloads**. App owners need a separate recovery key to read records and files downloaded from service storage.
 - **Keep reading offline**. Stay in a downloaded file when the connection drops or comes back.
+- **Sign in on mobile**. Open a QR code in the app and approve it on a device where you’re already signed in.
 
 ### Fixes & Improvements
 

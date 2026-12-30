@@ -1,6 +1,6 @@
 {
   "1.19.0": {
-    "revision": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
+    "revision": "7344fcc2038f584075b2303b86a261a4a0b2024f",
     "commits": [
       {
         "id": "27fd60ee66966f85ef03c270691966b89f9b6a62",
@@ -116,6 +116,31 @@
         "id": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
         "title": "fix(protection): release the Expo presenter when its module is retired",
         "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "e7675cd34500c4a10c1719e66fb3ef98a4ce0a84",
+        "title": "chore(release): prepare X-Center ID 1.19.0 build 76",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md."
+      },
+      {
+        "id": "07513a4e82f6f4d4c3a4f7ab338d949f3a33aa29",
+        "title": "fix(ios): preserve the verified share template on repeated local builds",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "5ebcbfe55fcdbfc14a2e119974019c031390af2d",
+        "title": "fix(ci): separate Apple build targets from hosted runner architecture",
+        "detail": "Changed areas: .github/workflows, docs/RELEASES.md."
+      },
+      {
+        "id": "8395ded54c68004aa284a6eac496a646d227d4cf",
+        "title": "feat(auth): redeem approved mobile QR sign-ins without a browser session",
+        "detail": "Changed areas: docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "7344fcc2038f584075b2303b86a261a4a0b2024f",
+        "title": "feat(mobile): share the sign-in layout and complete QR approval inside the app",
+        "detail": "Changed areas: apps/dashboard, docs/API.md, docs/DASHBOARD.md, packages/expo."
       }
     ]
   },
