@@ -1,6 +1,6 @@
 {
   "1.20.0": {
-    "revision": "8f1dc2493b717334bed2faf559dd875a200e5bbe",
+    "revision": "72173f994dcec8c089de8a78a9c44d7c488aad52",
     "commits": [
       {
         "id": "7353b54df3798f5522520e770c929c9d50ac32c9",
@@ -46,6 +46,61 @@
         "id": "8f1dc2493b717334bed2faf559dd875a200e5bbe",
         "title": "feat(mail): simplify the mobile inbox and show sender profiles and formatted messages",
         "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/MAIL.md, docs/TASKS_ARCHIVE.md, docs/reports and 1 more."
+      },
+      {
+        "id": "62f0287eb1dbe22bd8f656df6b0d6e868effc2a4",
+        "title": "test(mail): check sender details and formatted replies through offline restart",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "de1af21cb8baad26752847eb61ef8652b7390d46",
+        "title": "chore(release): prepare the 1.20.0 mail candidate and record update compatibility",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md and 1 more."
+      },
+      {
+        "id": "1d37f39069658ac36bbfbc58ba087640027cc457",
+        "title": "docs(verification): record browser and native service export round trips",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "04294b966c7127bd296fe289d8757120060f2069",
+        "title": "fix(offline): preserve message bodies while marking mail as read",
+        "detail": "Changed areas: apps/dashboard, docs/MAIL.md."
+      },
+      {
+        "id": "c66c6dfbe0b7fde1ffa579cd06f36207579b26e5",
+        "title": "fix(mail): show offline drafts on return and label missing recipients",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "91d8d197ff812a71697fd5bbf34ed3c8419d88f5",
+        "title": "fix(mail): keep the author's saved drafts out of unread counts",
+        "detail": "Changed areas: docs/MAIL.md, services/api."
+      },
+      {
+        "id": "ae27e993fdf07ec005534920f2263a1ab71f71d5",
+        "title": "fix(mail): show only the editable copy while a draft waits to sync",
+        "detail": "Changed areas: apps/dashboard, docs/MAIL.md."
+      },
+      {
+        "id": "8df9a28616e68e97c1f00f3479b95e1f3a9ce1e8",
+        "title": "fix(profile): remove a stray native text node beside the portrait",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "81ee9e3f16b7f5ee73cfef87bdb77b59b50bb3d1",
+        "title": "fix(offline): retire old reader copies when a draft is replaced",
+        "detail": "Changed areas: apps/dashboard, docs/MAIL.md."
+      },
+      {
+        "id": "e3353a620e667bb58c9dfa7bab839702da73f9a3",
+        "title": "fix(android): keep the final message actions above the native tab bar",
+        "detail": "Changed areas: apps/dashboard, docs/NAVIGATION.md, docs/TESTING.md."
+      },
+      {
+        "id": "72173f994dcec8c089de8a78a9c44d7c488aad52",
+        "title": "fix(mail): restore the original account notification card in both readers",
+        "detail": "Changed areas: apps/dashboard, docs/MAIL.md, docs/SECURITY.md, services/api."
       }
     ]
   },

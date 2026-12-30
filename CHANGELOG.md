@@ -15,7 +15,11 @@ Development
 
 ### Fixes & Improvements
 
-- Security notices no longer repeat the subject or show a stray zero.
+- X-Center ID notices keep their original card layout without a stray zero.
+- Opening unread mail now saves the message for offline reading.
+- Saved drafts stay out of unread counts. Editing a draft offline shows one copy, even before it syncs.
+- On Android, the last message action stays above the tab bar.
+- Opening your profile on mobile no longer triggers a text display warning.
 
 ## 1.19.0 · 2026-12-30
 
