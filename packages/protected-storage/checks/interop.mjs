@@ -56,7 +56,7 @@ function harness(){
   if(platform==='apple'){
     const executable=join(build,'check');
     const args=['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
-      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultReview.swift','apple/VaultRevision.swift',
+      'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultDocuments.swift','apple/VaultReview.swift','apple/VaultRevision.swift',
       'apple/VaultHost.swift','apple/VaultChannel.swift','apple/VaultText.swift',
       'checks/AppleCheck.swift','-o',executable];
     if(simulator){
@@ -75,7 +75,7 @@ function harness(){
   if(platform==='android'){
     compile('javac',['--release','17','-Xlint:all','-Werror','-d',build,
       'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultReview.java','android/VaultEnrollment.java',
-      'android/VaultHost.java','android/VaultChannel.java','android/VaultState.java',
+      'android/VaultDocument.java','android/VaultHost.java','android/VaultChannel.java','android/VaultState.java',
       'checks/AndroidHostCheck.java','checks/AndroidCheck.java']);
     return simulator?androidEmulator(simulator):['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }

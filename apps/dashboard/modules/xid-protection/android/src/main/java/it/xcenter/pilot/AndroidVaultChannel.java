@@ -102,24 +102,29 @@ final class AndroidVaultChannel extends VaultChannel {
             if(status==404 && action==Action.RECEIVE)throw new Pending();
             if(status==401 || status==403)throw new Expired();
             if(status!=200 && status!=201)throw new IOException();
+            int limit=action==Action.READ_OBJECT?134*1024:32768;
             String type=http.getContentType();
             require(type!=null && type.split(";",2)[0].trim().equalsIgnoreCase("application/json")
-                && http.getContentLengthLong()<=32768L);
+                && http.getContentLengthLong()<=limit);
             ByteArrayOutputStream data=new ByteArrayOutputStream();
             try(InputStream input=http.getInputStream()){
                 byte[] buffer=new byte[4096];
                 for(int n;(n=input.read(buffer))!=-1;){
                     if(!live.current())throw new Expired();
-                    require(SystemClock.elapsedRealtime()<until && data.size()+n<=32768);
+                    require(SystemClock.elapsedRealtime()<until && data.size()+n<=limit);
                     data.write(buffer,0,n);
                 }
             }
-            return parse(data.toByteArray());
+            return parse(data.toByteArray(),limit);
         } finally {http.disconnect();}
     }
 
     static Reply parse(byte[] data) throws IOException {
-        require(data.length>0&&data.length<=32768);
+        return parse(data,32768);
+    }
+
+    private static Reply parse(byte[] data,int limit) throws IOException {
+        require(data.length>0&&data.length<=limit);
         try(JsonReader reader=new JsonReader(new InputStreamReader(new ByteArrayInputStream(data),
                 StandardCharsets.UTF_8.newDecoder()))){
             reader.setLenient(false);

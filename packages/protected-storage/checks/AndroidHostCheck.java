@@ -20,7 +20,7 @@ final class AndroidHostCheck {
             case "null":return null;
             case "text":{
                 String wire=next();
-                return wire.equals("-")?"":new String(decode(wire,-1),StandardCharsets.UTF_8);
+                return wire.equals("-")?"":new String(Base64.getUrlDecoder().decode(wire),StandardCharsets.UTF_8);
             }
             case "boolean":return Boolean.valueOf(next());
             case "number":return Long.valueOf(next());
@@ -75,6 +75,9 @@ final class AndroidHostCheck {
         firstStore.unavailable=true;
         rejects(first::open);
         firstStore.unavailable=false;
+        byte[] source=new byte[VaultDocument.BLOCK+4];
+        Arrays.fill(source,(byte)93);
+        VaultDocument file=first.saveDocument("synthetic-file.bin",source.length,false,new java.io.ByteArrayInputStream(source));
         String pin=a.devices.get(0).code;
         require(phone.open().access==Access.CONNECT);
         rejects(()->phone.connect("wrong device"));
@@ -86,6 +89,12 @@ final class AndroidHostCheck {
         rejects(()->first.decide(review,true,"x"));
         first.decide(review,true,pairing.code.substring(pairing.code.length()-4));
         Home b=phone.accept(true);
+        VaultDocument.Page page=phone.documents(null);
+        require(!page.more&&page.items.size()==1);
+        file.matches(page.items.get(0));
+        java.io.ByteArrayOutputStream copy=new java.io.ByteArrayOutputStream();
+        phone.readDocument(file,copy);
+        require(Arrays.equals(source,copy.toByteArray()));
         require(!b.me.equals(a.me) && b.access==Access.TRUSTED && b.devices.size()==2);
         rejects(()->phone.accept(true));
         require(last.open().access==Access.CONNECT);
@@ -108,6 +117,10 @@ final class AndroidHostCheck {
         rejects(()->last.recover(saved,true));
         Home recovered=last.open();
         require(recovered.access==Access.TRUSTED && recovered.devices.size()==1);
+        file.matches(last.documents(null).items.get(0));
+        last.removeDocument(file);
+        require(last.documents(null).items.isEmpty());
+        rejects(()->first.documents(null));
         require(first.open().access==Access.REPLACE_LOCAL);
         require(phone.open().access==Access.REPLACE_LOCAL);
         first.lock();phone.lock();last.lock();

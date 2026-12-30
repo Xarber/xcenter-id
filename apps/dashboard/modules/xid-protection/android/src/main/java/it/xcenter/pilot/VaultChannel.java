@@ -9,6 +9,7 @@ import static it.xcenter.pilot.VaultWire.*;
 // these endpoints and strongly typed fields cross the transport boundary.
 abstract class VaultChannel {
     enum Action {
+        STORE_OBJECT("object"), READ_OBJECT("read-object"), LIST_DOCUMENTS("list-documents"), REMOVE_DOCUMENT("remove-document"),
         REDEEM("redeem"), CLOSE("close"), STATUS("review-state"), CREATE("initialize"), PAIR("request-device"),
         RECEIVE("receive-device"), CLAIM("claim"), APPROVE("approve"), DECLINE("decline"),
         REVOKE("prepare-revoke"), REMOVE("revoke-device"),
@@ -32,6 +33,11 @@ abstract class VaultChannel {
         private Object value(String key){
             require(values.containsKey(key));
             return values.get(key);
+        }
+        boolean flag(String name){
+            Object field=value(name);
+            require(field instanceof Boolean);
+            return (Boolean)field;
         }
         void ok(){require(Boolean.TRUE.equals(value("ok")));}
         Reply part(String key){return new Reply(value(key));}
@@ -103,7 +109,7 @@ abstract class VaultChannel {
     final Reply call(Action action,Body body) throws Exception {
         check();
         byte[] bytes=body.json.getBytes(StandardCharsets.UTF_8);
-        require(bytes.length<=8192);
+        require(bytes.length<=(action==Action.STORE_OBJECT?134*1024:8192));
         Reply result=post(action,bytes);
         check();
         return result;

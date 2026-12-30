@@ -2,9 +2,12 @@
 // Full-screen entry point for the independent, signed pilot. Present only
 // after fresh first-party account confirmation. No export or WebView bridge.
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct ProtectedDeviceScreen: View {
+    @State private var choosing = false
+    @State private var export: VaultDocument?
     @StateObject private var model: VaultScreenModel
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
@@ -50,9 +53,15 @@ struct ProtectedDeviceScreen: View {
         .opacity(phase == .active ? 1 : 0)
         .accessibilityHidden(phase != .active)
         .task(id: phase) {
-            if phase == .background { model.close(.expired) }
+            if phase == .background { export = nil; choosing = false; model.close(.expired) }
         }
-        .onDisappear { model.close() }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: export == nil ? [.data] : [.folder]) { result in
+            defer { export = nil }
+            guard let url = try? result.get() else { return }
+            if let export { model.exportFile(export, to: url) }
+            else { model.importFile(url) }
+        }
+        .onDisappear { if !choosing { model.close() } }
         .task {
             model.refresh()
             do {
@@ -64,6 +73,30 @@ struct ProtectedDeviceScreen: View {
 
     @ViewBuilder private var pages: some View {
         switch model.page {
+        case .documents(let page):
+            documentList(page)
+        case .document(let item):
+            Section(title(.files)) {
+                Label(item.name, systemImage: "doc.fill")
+                Text(ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file)).foregroundStyle(.secondary)
+                warning(.exportWarning)
+                action(.fileExport, "square.and.arrow.down") { export = item; choosing = true }
+                action(.removeFile, "trash", { model.show(.deleteDocument(item)) }, destructive: true)
+                action(.files, "arrow.backward") { model.files() }
+            }
+        case .deleteDocument(let item):
+            Section(title(.removeFile)) {
+                Text(item.name).font(.headline)
+                warning(.removeWarning)
+                action(.removeFile, "trash", { model.delete(item) }, destructive: true)
+                action(.cancel, "xmark") { model.show(.document(item)) }
+            }
+        case .receipt(let status):
+            Section {
+                Label(title(status), systemImage: "checkmark.circle.fill")
+                action(.files, "doc.on.doc") { model.files() }
+                action(.heading, "arrow.backward", model.cancel)
+            }
         case .overview:
             if let home = model.home { overview(home) }
         case .key(let code):
@@ -125,6 +158,32 @@ struct ProtectedDeviceScreen: View {
         }
     }
 
+    @ViewBuilder private func documentList(_ page: VaultDocumentPage) -> some View {
+        Section {
+            action(.addFile, "plus.circle") { export = nil; choosing = true }
+        } footer: { Text(title(.original)) }
+        Section(title(.files)) {
+            if page.items.isEmpty { Text(title(.noFiles)).foregroundStyle(.secondary) }
+            ForEach(page.items) { item in
+                Button { model.show(.document(item)) } label: {
+                    HStack {
+                        Image(systemName: "doc.fill")
+                        VStack(alignment: .leading) {
+                            Text(item.name).lineLimit(2).truncationMode(.middle)
+                            Text(ByteCountFormatter.string(fromByteCount: Int64(item.size), countStyle: .file))
+                                .font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.forward").foregroundStyle(.secondary)
+                    }.frame(minHeight: 44).contentShape(Rectangle())
+                }
+            }
+            if page.more { action(.moreFiles, "chevron.forward") { model.files(after: page.items.last?.id) } }
+            if page.after != nil { action(.firstFiles, "arrow.up.to.line") { model.files() } }
+        }
+        Section { action(.heading, "arrow.backward", model.cancel) }
+    }
+
     @ViewBuilder private func overview(_ home: VaultHome) -> some View {
         switch home.access {
         case .start:
@@ -140,6 +199,9 @@ struct ProtectedDeviceScreen: View {
                 action(.restore, "key") { model.show(.recovery) }
             }
         case .trusted:
+            Section {
+                action(.files, "folder.badge.lock") { model.files() }
+            }
             Section(title(.requests)) {
                 if home.requests.isEmpty {
                     Text(title(.noRequests)).foregroundStyle(.secondary)

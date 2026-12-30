@@ -211,6 +211,22 @@ final class VaultHost {
         });
     }
 
+    VaultDocument document(String id) throws Exception {
+        return manager().document(remote,id);
+    }
+    VaultDocument.Page documents(String after) throws Exception {
+        return manager().documents(remote,after);
+    }
+    VaultDocument saveDocument(String name,long size,boolean text,java.io.InputStream input) throws Exception {
+        return manager().saveDocument(remote,name,size,text,input);
+    }
+    void readDocument(VaultDocument item,java.io.OutputStream output) throws Exception {
+        manager().readDocument(remote,item,output);
+    }
+    void removeDocument(VaultDocument item) throws Exception {
+        manager().removeDocument(remote,item);
+    }
+
     Home decide(VaultReview review,boolean allow,String group) throws Exception {
         ProtectedDevice manager=manager();
         VaultReview.Refresh refresh=()->state(local).pending(review.id);

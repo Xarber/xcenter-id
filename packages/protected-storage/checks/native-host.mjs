@@ -19,7 +19,7 @@ function typed(value){
 
 export async function exerciseHost({service,issuer,owner,next,send,platform}){
   const account=createHash('sha256').update(JSON.stringify(['vault-account-v1',owner])).digest('base64url');
-  const route=protectedVaultRoute({vault:service,accounts:{
+  const route=protectedVaultRoute({vault:service,trusted:true,accounts:{
     current:req=>['a','b','c'].includes(req.headers.authorization)?{owner,hash:'test-'+req.headers.authorization}:null,
     username:key=>key===owner?'demo':null,allowsMutation:req=>req.headers.origin===issuer,recentlyConfirmed:()=>true
   }});
@@ -28,10 +28,13 @@ export async function exerciseHost({service,issuer,owner,next,send,platform}){
   const count=new Map();
   try{
     send('host',issuer,account);
-    for(let i=0;i<100;i++){
+    for(let i=0;i<125;i++){
       const label=await next();
       if(label==='locked'){
         assert.equal(count.get('initialize'),1);
+        assert.equal(count.get('object'),3);
+        assert.equal(count.get('remove-document'),1);
+        assert.equal(count.get('read-object'),7);
         assert.equal(count.get('recover-device'),1);
         assert.equal(count.get('approve'),2);
         assert.equal(count.get('decline'),1);
@@ -44,7 +47,7 @@ export async function exerciseHost({service,issuer,owner,next,send,platform}){
       assert.ok(['a','b','c'].includes(label)&&/^[a-z-]+$/.test(action));
       count.set(action,(count.get(action)??0)+1);
       const bytes=Buffer.from(await next(),'base64url');
-      assert.ok(bytes.length<8192&&!/"(?:recoveryKey|secret|privateKey|passphrase|deviceEnvelope|code)"\s*:/i.test(bytes.toString()));
+      assert.ok(bytes.length<(action==='object'?134*1024:8192)&&!bytes.includes('synthetic-file.bin')&&!/"(?:recoveryKey|secret|privateKey|passphrase|deviceEnvelope|code)"\s*:/i.test(bytes.toString()));
       const result=await fetch('http://127.0.0.1:'+server.address().port+'/account/protected-vault/'+action,{
         headers:{authorization:label,origin:issuer,'x-xid-vault-account':account,
           'x-authnjs-request':'account-consent','content-type':'application/json'},

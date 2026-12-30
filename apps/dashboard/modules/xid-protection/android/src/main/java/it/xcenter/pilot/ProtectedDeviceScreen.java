@@ -279,6 +279,13 @@ final class ProtectedDeviceScreen implements Application.ActivityLifecycleCallba
                 action(RESTORE,android.R.drawable.ic_menu_revert,this::recover);
                 break;
             case TRUSTED:
+                ProtectedFilePicker.Selection choice=ProtectedFilePicker.take(channel.account);
+                if(choice!=null){
+                    action(HEADING,android.R.drawable.ic_menu_revert,()->overview(home));
+                    submit(true,manager->choice.inspect(parent.getContentResolver(),manager),details->confirmTransfer(choice,details));
+                    return;
+                }
+                action(FILES,android.R.drawable.ic_menu_agenda,()->files(null));
                 section(REQUESTS.localized());
                 if(view.requests.isEmpty())note(NOREQUESTS.localized());
                 for(VaultReview review:view.requests){
@@ -310,6 +317,80 @@ final class ProtectedDeviceScreen implements Application.ActivityLifecycleCallba
                 }
         }
         action(REFRESH,android.R.drawable.ic_menu_rotate,()->submit(false,VaultHost::open,this::overview));
+    }
+
+    private void files(String after){
+        submit(true,manager->manager.documents(after),list->{
+            page(FILES);
+            action(ADDFILE,android.R.drawable.ic_menu_add,()->{
+                page(ADDFILE);
+                note(ORIGINAL.localized());
+                note(REOPENFILES.localized());
+                action(ADDFILE,android.R.drawable.ic_menu_add,()->chooseFile(null));
+                cancel();
+            });
+            if(list.items.isEmpty())note(NOFILES.localized());
+            for(VaultDocument item:list.items){
+                Button row=button(panel.getContext(),FILES,android.R.drawable.ic_menu_save,()->document(item));
+                row.setText(item.name+"  · "+android.text.format.Formatter.formatFileSize(parent,item.size));
+                row.setMaxLines(2);
+                row.setEllipsize(TextUtils.TruncateAt.END);
+                row.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                panel.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            }
+            if(list.more)action(MOREFILES,android.R.drawable.ic_media_next,()->files(list.items.get(list.items.size()-1).id));
+            if(after!=null)action(FIRSTFILES,android.R.drawable.ic_media_previous,()->files(null));
+            action(HEADING,android.R.drawable.ic_menu_revert,()->overview(home));
+        });
+    }
+
+    private void document(VaultDocument item){
+        page(FILES);
+        section(item.name);
+        note(android.text.format.Formatter.formatFileSize(parent,item.size));
+        note(EXPORTWARNING.localized());
+        note(REOPENFILES.localized());
+        action(FILEEXPORT,android.R.drawable.ic_menu_save,()->chooseFile(item));
+        action(REMOVEFILE,android.R.drawable.ic_menu_delete,()->{
+            page(REMOVEFILE);
+            section(item.name);
+            note(REMOVEWARNING.localized());
+            action(REMOVEFILE,android.R.drawable.ic_menu_delete,()->submit(true,manager->{
+                manager.removeDocument(item);
+                return FILEDELETED;
+            },this::receipt));
+            action(CANCEL,android.R.drawable.ic_menu_close_clear_cancel,()->document(item));
+        });
+        action(FILES,android.R.drawable.ic_menu_revert,()->files(null));
+    }
+
+    private void chooseFile(VaultDocument item){
+        try {
+            ProtectedFilePicker.choose(parent,channel.account,item);
+            close();
+        }catch(RuntimeException unavailable){problem(FILEFAILED);}
+    }
+
+    private void confirmTransfer(ProtectedFilePicker.Selection choice,ProtectedFilePicker.Details details){
+        VaultText title=choice.export()?FILEEXPORT:ADDFILE;
+        page(title);
+        if(choice.export()){
+            section(details.item.name);
+            note(EXPORTWARNING.localized());
+        }else note(ORIGINAL.localized());
+        section(details.name);
+        if(!choice.export())note(android.text.format.Formatter.formatFileSize(parent,details.size));
+        action(title,android.R.drawable.ic_menu_save,()->submit(true,manager->{
+            choice.finish(parent.getContentResolver(),manager,details);
+            return FILESAVED;
+        },this::receipt));
+        cancel();
+    }
+
+    private void receipt(VaultText status){
+        page(status);
+        action(FILES,android.R.drawable.ic_menu_agenda,()->files(null));
+        action(HEADING,android.R.drawable.ic_menu_revert,()->overview(home));
     }
 
     private void showRecovery(String value){

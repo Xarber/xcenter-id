@@ -6,15 +6,15 @@ import {once} from 'node:events';
 import {createServer} from 'node:http';
 import {trustedAccess} from './trusted-access.mjs';
 import {openProtectedVault} from './protected-vault.mjs';
-import {prepareVault} from '../../packages/protected-storage/client.mjs';
+import {prepareVault,protectedCollection} from '../../packages/protected-storage/client.mjs';
 
 const random=()=>randomBytes(32).toString('base64url');
 const sha=value=>createHash('sha256').update(value).digest('base64url');
 const issuer='https://account.example.invalid';
 const account=owner=>sha(JSON.stringify(['vault-account-v1',owner]));
-async function fixture(t){
+async function fixture(t,capacity=32*1024*1024){
   let time=Date.now();
-  const native=random(),owner=random(),hash=random(),vault=openProtectedVault({database:':memory:',issuer});
+  const native=random(),owner=random(),hash=random(),vault=openProtectedVault({database:':memory:',issuer,now:()=>time,remaining:owner=>capacity-vault.usage(owner)});
   const auth={live:true,fresh:true};
   const valid=(id,session)=>id===owner&&session===hash&&auth.live&&auth.fresh;
   const options={vault,sourceAddress:()=>owner,now:()=>time,accounts:{
@@ -106,4 +106,111 @@ test('enrollment policy cannot strand an enrolled vault or allow a stale authori
   const second=await send('redeem',null,{verifier:await offer()});
   assert.equal((await send('review-state',second.token,{},header)).vault.id,registration.id);
   await send('initialize',second.token,registration,header,403);
+});
+
+async function documentFixture(t,capacity){
+  const f=await fixture(t,capacity);
+  const {send,gate,owner,offer,vault}=f;
+  gate(true);
+  const header={'X-XID-Vault-Account':account(owner)};
+  const open=async()=>(await send('redeem',null,{verifier:await offer()})).token;
+  const token=await open();
+  const {registration,local}=await prepareVault(issuer,async code=>code);
+  await send('initialize',token,registration,header,201);
+  const collection=await protectedCollection(local,'private');
+  async function proof(purpose,...args){
+    const data=JSON.stringify(['xcenter-protected-v1','document '+purpose,issuer,registration.id,'private',...args]);
+    const signed=await crypto.subtle.sign({name:'ECDSA',hash:'SHA-256'},local.signing.privateKey,Buffer.from(data));
+    return {device:registration.device,signature:Buffer.from(signed).toString('base64url')};
+  }
+  const access=(action,body,status=200,grant=token)=>send(action,grant,body,header,status);
+  const write=(id,data)=>collection.write(id,1,Buffer.from(data));
+  return {...f,collection,token,open,access,write,proof,usage:()=>vault.usage(owner)};
+}
+test('only signed, complete documents commit, reopen with the original key, then retire without replay',async t=>{
+  const {access,write,proof,collection,vault,owner,usage}=await documentFixture(t);
+  const series=randomBytes(16).toString('hex')+'_2';
+  const id='doc_'+series,b='blk_'+series+'_',one=Buffer.alloc(96*1024-16,123),two=Buffer.from('last bytes');
+  const head=await write(id,'private filename.pdf');
+  const first=await write(b+0,one),last=await write(b+1,two);
+  const listing=await proof('list','first');
+  assert.equal(vault.putObject(owner,head),false);
+  await access('object',await write(b+0,'short'),409);
+  await access('object',await write(b+2,'outside'),409);
+  await access('object',{...first,id:b+1},409);
+  await access('object',first);
+  await access('object',first,409);
+  assert.ok(usage()>=one.length);
+  assert.equal(vault.object(owner,'private',first.id),null);
+  await access('object',head,409);
+  assert.deepEqual(await access('list-documents',listing),{documents:[],more:false});
+  await access('object',last);
+  await access('object',head);
+  const page=await access('list-documents',listing);
+  assert.equal(page.documents[0].id,id);
+  assert.equal(JSON.stringify(page).includes('filename'),false);
+  assert.equal(Buffer.from(await collection.read(id,page.documents[0])).toString(),'private filename.pdf');
+  for(const [index,bytes] of [one,two].entries()){
+    const item=b+index;
+    const record=await access('read-object',{id:item,...await proof('read',item)});
+    assert.deepEqual(Buffer.from(await collection.read(item,record)),bytes);
+  }
+  const confirm={id,...await proof('remove',id,'1',head.envelope.iv,head.envelope.data)};
+  await access('remove-document',{id,...listing},409);
+  await access('remove-document',confirm);
+  assert.equal(usage(),0);
+  await access('object',first,409);
+  await access('object',head,409);
+  await access('remove-document',confirm,409);
+});
+test('private document staging is isolated by session and canceled by closing the trusted screen',async t=>{
+  const {access,write,proof,open,usage}=await documentFixture(t);
+  const series=randomBytes(16).toString('hex')+'_1';
+  const second=await open(),head=await write('doc_'+series,'filename');
+  const chunk=await write('blk_'+series+'_0','data');
+  await access('object',chunk);
+  await access('object',head,409,second);
+  await access('close',{});
+  assert.equal(usage(),0);
+  await access('object',head,409,second);
+  await access('object',chunk,200,second);
+  await access('object',head,200,second);
+  await access('list-documents',{...await proof('list','first'),after:head.id},409,second);
+});
+test('encrypted index pagination and strict cursors, including empty documents',async t=>{
+  const {access,write,proof}=await documentFixture(t);
+  for(let n=0;n<9;n++)await access('object',await write('doc_'+String(n).padStart(32,'0')+'_0','empty'));
+  const a=await access('list-documents',await proof('list','first'));
+  assert.equal(a.more,true);assert.equal(a.documents.length,8);
+  const after=a.documents.at(-1).id;
+  const b=await access('list-documents',{after,...await proof('list',after)});
+  assert.equal(b.more,false);assert.equal(b.documents.length,1);assert.ok(b.documents[0].id>after);
+  await access('list-documents',{after:'*',...await proof('list','*')},409);
+});
+test('staged encrypted bytes count towards quota and expire without presenting a partial document',async t=>{
+  const {access,write,usage,advance,open,proof}=await documentFixture(t,1024);
+  const series=randomBytes(16).toString('hex')+'_1';
+  await access('object',await write('blk_'+series+'_0','data'));
+  assert.ok(usage()>=512);
+  const header=await write('doc_'+series,'hidden-index');
+  await access('object',header,409);
+  assert.deepEqual((await access('list-documents',await proof('list','first'))).documents,[]);
+  advance(240_001);
+  assert.equal(usage(),0);
+  await access('object',header,409,await open());
+});
+test('private document access never grants a generic storage writer or another signer',async t=>{
+  const {access,write,proof,usage}=await documentFixture(t);
+  const doc='doc_'+randomBytes(16).toString('hex')+'_0';
+  const empty=await write(doc,'only metadata');
+  await access('object',await write('other-record','hidden-index'),409);
+  await access('object',{...empty,namespace:'demo'},409);
+  await access('object',{...empty,revision:2},409);
+  await access('object',await write(doc,Buffer.alloc(1009)),409);
+  const stranger=await prepareVault(issuer,async code=>code);
+  await access('object',{...empty,device:stranger.registration.device},409);
+  assert.equal(usage(),0);
+  await access('object',empty);
+  await access('read-object',{id:doc,...await proof('list',doc)},409);
+  await access('list-documents',{...await proof('list','first'),device:stranger.registration.device},409);
 });

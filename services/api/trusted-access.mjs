@@ -41,7 +41,7 @@ export function trustedAccess({accounts,vault,enrollment,sourceAddress,now=Date.
     }
     return {owner:grant.owner,hash};
   }
-  const route=vault&&protectedVaultRoute({vault,accounts:{
+  const route=vault&&protectedVaultRoute({vault,trusted:true,accounts:{
     current,username:accounts.username,allowsMutation:req=>!!current(req),recentlyConfirmed:req=>!!current(req)
   }});
   return async function handle(req,res,url){
@@ -83,6 +83,7 @@ export function trustedAccess({accounts,vault,enrollment,sourceAddress,now=Date.
     const session=current(req);
     if(!session)return deny(401);
     if(action==='close'){
+      vault.clearDocuments(session.owner,session.hash);
       sessions.delete(session.hash);
       return reply(res,200,{ok:true});
     }

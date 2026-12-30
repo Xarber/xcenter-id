@@ -3,6 +3,20 @@
 import Foundation
 
 enum VaultText {
+    case files
+    case noFiles
+    case addFile
+    case original
+    case fileExport
+    case exportWarning
+    case fileSaved
+    case fileDeleted
+    case removeFile
+    case removeWarning
+    case moreFiles
+    case firstFiles
+    case reopenFiles
+    case fileFailed
     case heading
     case lock
     case retry
@@ -52,6 +66,20 @@ enum VaultText {
         let locale = locale.language.languageCode?.identifier ?? "en"
         let index = ["en", "it", "de", "es", "fr", "pt"].firstIndex(of: locale) ?? 0
         switch self {
+        case .files: return ["Protected files", "File protetti", "Geschützte Dateien", "Archivos protegidos", "Fichiers protégés", "Ficheiros protegidos"][index]
+        case .noFiles: return ["No protected files yet.", "Nessun file protetto.", "Noch keine geschützten Dateien.", "Aún no hay archivos protegidos.", "Aucun fichier protégé.", "Ainda não há ficheiros protegidos."][index]
+        case .addFile: return ["Protect a copy", "Proteggi una copia", "Kopie schützen", "Proteger una copia", "Protéger une copie", "Proteger uma cópia"][index]
+        case .original: return ["A copy is encrypted here before upload. The original stays where it is.", "Una copia viene cifrata qui prima del caricamento. L’originale resta al suo posto.", "Die Kopie wird vor dem Hochladen hier verschlüsselt. Das Original bleibt erhalten.", "La copia se cifra aquí antes de subirla. El original se conserva.", "La copie est chiffrée ici avant l’envoi. L’original reste en place.", "A cópia é cifrada aqui antes do envio. O original permanece no seu local."][index]
+        case .fileExport: return ["Save a readable copy", "Salva una copia leggibile", "Lesbare Kopie speichern", "Guardar una copia legible", "Enregistrer une copie lisible", "Guardar uma cópia legível"][index]
+        case .exportWarning: return ["Anyone with access to the saved copy can read it.", "Chiunque abbia accesso alla copia salvata potrà leggerla.", "Jeder mit Zugriff auf die gespeicherte Kopie kann sie lesen.", "Quien tenga acceso a la copia guardada podrá leerla.", "Toute personne ayant accès à la copie enregistrée pourra la lire.", "Quem tiver acesso à cópia guardada poderá lê-la."][index]
+        case .fileSaved: return ["Copy verified", "Copia verificata", "Kopie überprüft", "Copia verificada", "Copie vérifiée", "Cópia verificada"][index]
+        case .fileDeleted: return ["Protected file deleted", "File protetto eliminato", "Geschützte Datei gelöscht", "Archivo protegido eliminado", "Fichier protégé supprimé", "Ficheiro protegido eliminado"][index]
+        case .removeFile: return ["Delete protected file", "Elimina file protetto", "Geschützte Datei löschen", "Eliminar archivo protegido", "Supprimer le fichier protégé", "Apagar ficheiro protegido"][index]
+        case .removeWarning: return ["This permanently removes the protected file for all trusted devices.", "Elimina definitivamente il file protetto per tutti i dispositivi fidati.", "Die geschützte Datei wird für alle vertrauenswürdigen Geräte endgültig gelöscht.", "El archivo protegido se eliminará permanentemente para todos los dispositivos de confianza.", "Le fichier protégé sera supprimé définitivement pour tous les appareils de confiance.", "O ficheiro protegido será apagado de forma permanente em todos os dispositivos de confiança."][index]
+        case .moreFiles: return ["Next files", "File successivi", "Weitere Dateien", "Siguientes archivos", "Fichiers suivants", "Ficheiros seguintes"][index]
+        case .firstFiles: return ["Back to first files", "Torna ai primi file", "Zurück zu den ersten Dateien", "Volver a los primeros archivos", "Revenir aux premiers fichiers", "Voltar aos primeiros ficheiros"][index]
+        case .reopenFiles: return ["After choosing, reopen Protected data to confirm.", "Dopo la scelta, riapri Dati protetti per confermare.", "Zum Bestätigen nach der Auswahl erneut Geschützte Daten öffnen.", "Después de elegir, vuelve a abrir Datos protegidos para confirmar.", "Après la sélection, rouvrez Données protégées pour confirmer.", "Depois de escolher, volte a abrir Dados protegidos para confirmar."][index]
+        case .fileFailed: return ["Check your connection, available space and file access. Check the list before trying again.", "Controlla la connessione, lo spazio e l’accesso al file. Consulta l’elenco prima di riprovare.", "Verbindung, Speicherplatz und Dateizugriff prüfen. Vor einem erneuten Versuch die Liste prüfen.", "Comprueba la conexión, el espacio y el acceso al archivo. Revisa la lista antes de volver a intentarlo.", "Vérifiez la connexion, l’espace et l’accès au fichier. Consultez la liste avant de réessayer.", "Verifique a ligação, o espaço e o acesso ao ficheiro. Consulte a lista antes de tentar novamente."][index]
         case .heading: return ["Protected data", "Dati protetti", "Geschützte Daten", "Datos protegidos", "Données protégées", "Dados protegidos"][index]
         case .lock: return ["Lock", "Blocca", "Sperren", "Bloquear", "Verrouiller", "Bloquear"][index]
         case .retry: return ["Try again", "Riprova", "Erneut versuchen", "Reintentar", "Réessayer", "Tentar de novo"][index]

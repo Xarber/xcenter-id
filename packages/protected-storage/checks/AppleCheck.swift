@@ -140,7 +140,7 @@ struct PairingCheck {
             let reply = try next()
             if reply == "lost" { throw VaultFailure.unavailable }
             if reply == "pending" { throw VaultFailure.missing }
-            return try Data(wire: reply)
+            return try Data(wire: reply, maxBytes: action.maxReply)
         }
     }
 
@@ -160,6 +160,13 @@ struct PairingCheck {
         rejects { try first.finish(code: code) }
         let a = try first.open()
         try ensure(a.username == "demo" && a.access == .trusted && a.devices.count == 1)
+        let source = Data(repeating: 93, count: VaultDocument.block + 4)
+        var offset = 0
+        let item = try first.saveDocument(name: "synthetic-file.bin", size: source.count, text: false) { count in
+            let stop = min(offset + count, source.count)
+            defer { offset = stop }
+            return source.subdata(in: offset..<stop)
+        }
         let pin = a.devices[0].code
         try ensure(try phone.open().access == .connect)
         rejects { try phone.connect(code: "another device") }
@@ -172,6 +179,11 @@ struct PairingCheck {
         _ = try first.decide(firstReview, approve: true, finalGroup: String(comparison.comparison.suffix(4)))
         let b = try phone.accept(confirmed: true)
         try ensure(b.me != a.me && b.access == .trusted && b.devices.count == 2)
+        let page = try phone.documents()
+        try ensure(page.items == [item] && !page.more)
+        var copy = Data()
+        try phone.readDocument(item) { copy.append($0) }
+        try ensure(copy == source)
         rejects { try phone.accept(confirmed: true) }
         try ensure(try last.open().access == .connect)
         let sender = b.devices.first { $0.signer == b.me }!
@@ -194,6 +206,10 @@ struct PairingCheck {
         rejects { try last.recover(code: code, confirmed: true) }
         let recovered = try last.open()
         try ensure(recovered.access == .trusted && recovered.devices.count == 1)
+        try ensure(try last.documents().items == [item])
+        try last.removeDocument(item)
+        try ensure(try last.documents().items.isEmpty)
+        rejects { try first.documents() }
         try ensure(try first.open().access == .replaceLocal)
         try ensure(try phone.open().access == .replaceLocal)
         first.lock()

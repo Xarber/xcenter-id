@@ -5,6 +5,7 @@ import Foundation
 private typealias AppleHost = VaultHost<AppleCustody>
 
 enum VaultPage {
+    case documents(VaultDocumentPage), document(VaultDocument), deleteDocument(VaultDocument), receipt(VaultText)
     case overview, key(String), verify, connect, compare(String, Int64), code(String)
     case recovery, replace, decision(VaultReview), remove(VaultHome.Device), closed
 }
@@ -130,5 +131,77 @@ final class VaultScreenModel: ObservableObject {
             return
         }
         run { [input] in .active(try $0.decide(review, approve: approve, finalGroup: input)) }
+    }
+}
+
+extension VaultScreenModel {
+    func files(after: String? = nil) {
+        run { .show(.documents(try $0.documents(after: after))) }
+    }
+
+    private func transfer(_ task: @Sendable @escaping (AppleHost) throws -> VaultText) {
+        run { host in
+            do {
+                let message = try task(host)
+                if case .fileFailed = message { return .problem(message) }
+                return .show(.receipt(message))
+            }
+            catch let failure as VaultFailure { throw failure }
+            catch { return .problem(.fileFailed) }
+        }
+    }
+
+    func delete(_ item: VaultDocument) {
+        transfer { host in try host.removeDocument(item); return .fileDeleted }
+    }
+
+    func importFile(_ file: URL) {
+        transfer { host in
+            guard file.isFileURL, file.startAccessingSecurityScopedResource() else { return .fileFailed }
+            defer { file.stopAccessingSecurityScopedResource() }
+            let resource = try file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey, .isSymbolicLinkKey])
+            guard resource.isRegularFile == true, resource.isSymbolicLink != true, let size = resource.fileSize else { return .fileFailed }
+            let handle = try FileHandle(forReadingFrom: file)
+            defer { try? handle.close() }
+            _ = try host.saveDocument(name: file.lastPathComponent, size: size, text: false) { count in
+                var next = Data()
+                while next.count < count, let bytes = try handle.read(upToCount: count - next.count), !bytes.isEmpty {
+                    next.append(bytes)
+                }
+                return next
+            }
+            return .fileSaved
+        }
+    }
+
+    func exportFile(_ item: VaultDocument, to folder: URL) {
+        transfer { host in
+            guard folder.isFileURL, folder.startAccessingSecurityScopedResource() else { return .fileFailed }
+            defer { folder.stopAccessingSecurityScopedResource() }
+            let resource = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard resource.isDirectory == true, resource.isSymbolicLink != true else { return .fileFailed }
+            try VaultDocument.validate(name: item.name)
+            let temporary = folder.appendingPathComponent(".xid-" + UUID().uuidString)
+            let target = folder.appendingPathComponent(item.name, isDirectory: false)
+            let files = FileManager.default
+            guard !files.fileExists(atPath: target.path) else { return .fileFailed }
+            #if os(iOS)
+            try Data().write(to: temporary, options: [.withoutOverwriting, .completeFileProtection])
+            #else
+            try Data().write(to: temporary, options: [.withoutOverwriting])
+            #endif
+            defer { try? files.removeItem(at: temporary) }
+            let handle = try FileHandle(forWritingTo: temporary)
+            do {
+                try host.readDocument(item) { try handle.write(contentsOf: $0) }
+                try handle.synchronize()
+                try handle.close()
+            } catch {
+                try? handle.close()
+                throw error
+            }
+            try files.moveItem(at: temporary, to: target)
+            return .fileSaved
+        }
     }
 }

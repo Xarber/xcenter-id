@@ -269,3 +269,21 @@ final class VaultHost<Store: DeviceCustody> {
         return home
     }
 }
+
+extension VaultHost {
+    func documents(after: String? = nil) throws -> VaultDocumentPage {
+        try manager().documents(remote, after: after)
+    }
+
+    func saveDocument(name: String, size: Int, text: Bool, read: (Int) throws -> Data) throws -> VaultDocument {
+        try manager().saveDocument(remote, name: name, size: size, text: text, read: read)
+    }
+
+    func readDocument(_ item: VaultDocument, consume: (Data) throws -> Void) throws {
+        try manager().readDocument(remote, item, consume: consume)
+    }
+
+    func removeDocument(_ item: VaultDocument) throws {
+        try manager().removeDocument(remote, item)
+    }
+}

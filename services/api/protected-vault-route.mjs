@@ -5,7 +5,7 @@ const stagedActions=new Set(['rotation-begin','rotation-read','rotation-write','
 const requestPattern=/^[A-Za-z0-9_-]{43}$/;
 const objectId=/^[A-Za-z0-9_-]{1,100}$/;
 
-export function protectedVaultRoute({vault,accounts,authenticateApp}){
+export function protectedVaultRoute({vault,accounts,authenticateApp,trusted=false}){
   return async function handle(req,res,url){
     const reply=(status,value)=>res.writeHead(status,{'Content-Type':'application/json','Cache-Control':'no-store',
       'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'}).end(JSON.stringify(value));
@@ -112,6 +112,10 @@ export function protectedVaultRoute({vault,accounts,authenticateApp}){
       }
       if(action==='revoke-device'){
         return vault.revokeDevice(owner,input)?reply(200,{ok:true}):reply(409,{error:'Invalid device revocation.'});
+      }
+      if(trusted&&['list-documents','read-object','remove-document','object'].includes(action)){
+        const result=vault.document(owner,hash,action,input);
+        return result?reply(200,result):reply(409,{error:'Protected document unavailable or changed.'});
       }
       if(action==='object'){
         const saved=vault.putObject(owner,input);

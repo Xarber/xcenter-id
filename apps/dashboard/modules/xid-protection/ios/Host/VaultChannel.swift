@@ -4,6 +4,8 @@
 import Foundation
 
 enum VaultEndpoint: String {
+    case storeObject = "object", listDocuments = "list-documents", readObject = "read-object", removeDocument = "remove-document"
+    var maxReply: Int { self == .readObject ? 134 * 1024 : 32768 }
     case redeem, closeSession = "close"
     case status = "review-state", initialize
     case pair = "request-device", receive = "receive-device", claim
@@ -23,10 +25,10 @@ extension VaultChannel {
     func call<T: Encodable, U: Decodable>(_ action: VaultEndpoint, _ input: T, _: U.Type) throws -> U {
         try check()
         let body = try JSONEncoder().encode(input)
-        try ensure(body.count <= 8192, .malformed)
+        try ensure(body.count <= (action == .storeObject ? 134 * 1024 : 8192), .malformed)
         let data = try post(action, body: body)
         try check()
-        try ensure(!data.isEmpty && data.count <= 32768, .malformed)
+        try ensure(!data.isEmpty && data.count <= action.maxReply, .malformed)
         return try JSONDecoder().decode(U.self, from: data)
     }
 }
@@ -34,6 +36,8 @@ extension VaultChannel {
 // One request per delegate. All mutations are on the session's serial
 // delegate queue. The worker takes the reply only after completion.
 private final class VaultReply: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let limit: Int
+    init(limit: Int) { self.limit = limit }
     private var bytes = Data()
     private var accepted = false
     private var status = 0
@@ -50,12 +54,12 @@ private final class VaultReply: NSObject, URLSessionDataDelegate, @unchecked Sen
                     completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
         status = (response as? HTTPURLResponse)?.statusCode ?? 0
         accepted = response.url == dataTask.originalRequest?.url && [200, 201].contains(status)
-            && response.mimeType == "application/json" && response.expectedContentLength <= 32768
+            && response.mimeType == "application/json" && response.expectedContentLength <= Int64(limit)
         completionHandler(accepted ? .allow : .cancel)
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-        guard accepted && bytes.count + data.count <= 32768 else {
+        guard accepted && bytes.count + data.count <= limit else {
             accepted = false
             dataTask.cancel()
             return
@@ -153,7 +157,7 @@ final class AppleVaultChannel: VaultChannel, @unchecked Sendable {
         config.urlCredentialStorage = nil
         config.timeoutIntervalForRequest = 10
         config.timeoutIntervalForResource = 15
-        let reply = VaultReply()
+        let reply = VaultReply(limit: action.maxReply)
         let session = URLSession(configuration: config, delegate: reply, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
