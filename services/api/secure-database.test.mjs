@@ -4,7 +4,8 @@ import {encryptedStream,exportIdentity} from './sealed-stream.mjs';
 import assert from 'node:assert/strict';
 import {DatabaseSync as Plain} from 'node:sqlite';
 import {createHash,randomBytes} from 'node:crypto';
-import {spawnSync} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
+import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {chmodSync,cpSync,existsSync,linkSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync,symlinkSync,unlinkSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
@@ -30,6 +31,24 @@ function opaque(path){
   try{assert.throws(()=>plain.prepare('SELECT * FROM sqlite_schema').all());}
   finally{plain.close();}
 }
+test('standalone API first start creates one private encrypted store for both connections',async t=>{
+  const path=setup(t);
+  const child=spawn(process.execPath,[fileURLToPath(new URL('./server.mjs',import.meta.url))],{
+    env:{XID_STORAGE_KEY_FILE:keyPath,AUTHNJS_DATA_DIR:path('data'),AUTHNJS_PORT:'0',
+      AUTHNJS_ISSUER:'https://issuer.example.invalid',AUTHNJS_JWKS_URL:'https://issuer.example.invalid/jwks',
+      AUTHNJS_DATA_KEY_HEX:randomBytes(32).toString('hex'),AUTHNJS_AUDIENCE:'test',
+      AUTHNJS_USER_SCOPE:'test',AUTHNJS_CONSOLE_CLIENT:'console',AUTHNJS_DEVELOPER_CLIENT:'developer'},
+    stdio:['ignore','pipe','pipe']
+  });
+  const exit=once(child,'exit');
+  try{
+    const [line]=await Promise.race([once(child.stdout,'data',{signal:AbortSignal.timeout(10000)}),exit]);
+    assert.match(String(line),/API listening/);
+    const database=path('data/authnjs.sqlite');
+    opaque(database);
+    assert.equal(statSync(database).mode&0o077,0);
+  }finally{child.kill();await exit;}
+});
 function fixture(db){
   db.exec(`PRAGMA user_version=81; PRAGMA application_id=32;
     CREATE TABLE private_objects(key TEXT UNIQUE, details BLOB, rev INTEGER) STRICT;

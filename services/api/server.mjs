@@ -2,7 +2,7 @@ import {validClaimRequirements} from './app-email-policy.mjs';
 import { validateApplicationProfile } from './application-profile.mjs';
 import { validateApplicationBrand } from './application-brand.mjs';
 import { createServer } from 'node:http';
-import { closeSync, mkdirSync, openSync, constants } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createRemoteJWKSet, jwtVerify, errors } from 'jose';
@@ -215,7 +215,6 @@ function start(env) {
   const directory = resolve(required(env, 'AUTHNJS_DATA_DIR'));
   mkdirSync(directory, { mode: 0o700, recursive: true });
   const databasePath = join(directory, 'authnjs.sqlite');
-  closeSync(openSync(databasePath, constants.O_CREAT | constants.O_NOFOLLOW | constants.O_RDWR, 0o600));
   const store = openStore(databasePath, Buffer.from(keyHex, 'hex'));
   const authenticate = createAuthenticator({
     issuer, audience, jwks, scope: required(env, 'AUTHNJS_USER_SCOPE'),
