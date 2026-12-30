@@ -3,6 +3,20 @@
 This archive covers the original service and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.20.0 · 2026-12-30
+
+Development
+
+### A clearer inbox
+
+- **More room for mail**. Search, filter or compose from a compact toolbar on your phone.
+- **Recognize the sender**. See the sender’s name, address and verified badge together when you open a message.
+- **Formatted messages**. Read headings, lists and links without loading remote images, or switch to plain text.
+
+### Fixes & Improvements
+
+- Security notices no longer repeat the subject or show a stray zero.
+
 ## 1.19.0 · 2026-12-30
 
 Development

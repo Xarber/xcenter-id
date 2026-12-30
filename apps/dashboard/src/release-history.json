@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.20.0",
+    "date": "2026-12-30",
+    "revision": "8f1dc2493b717334bed2faf559dd875a200e5bbe",
+    "title": "A clearer inbox",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "More room for mail",
+        "Search, filter or compose from a compact toolbar on your phone."
+      ],
+      [
+        "people",
+        "Recognize the sender",
+        "See the sender’s name, address and verified badge together when you open a message."
+      ],
+      [
+        "history",
+        "Formatted messages",
+        "Read headings, lists and links without loading remote images, or switch to plain text."
+      ]
+    ],
+    "fixes": [
+      "Security notices no longer repeat the subject or show a stray zero."
+    ]
+  },
+  {
     "version": "1.19.0",
     "date": "2026-12-30",
     "revision": "7344fcc2038f584075b2303b86a261a4a0b2024f",

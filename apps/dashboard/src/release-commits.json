@@ -1,4 +1,54 @@
 {
+  "1.20.0": {
+    "revision": "8f1dc2493b717334bed2faf559dd875a200e5bbe",
+    "commits": [
+      {
+        "id": "7353b54df3798f5522520e770c929c9d50ac32c9",
+        "title": "chore(release): record mobile QR sign-in and simulator checks for 1.19.0",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "c1465cee33ad4eae975b164089371c6c0194b97c",
+        "title": "chore(release): promote X-Center ID 1.19.0 build 76 (#25)",
+        "detail": "chore(release): promote X-Center ID 1.19.0 build 76"
+      },
+      {
+        "id": "5d21bb526537537dbfd0991a4ff34884ff280464",
+        "title": "fix(ci): check Apple binary paths before listing target architectures",
+        "detail": "Changed areas: .github/workflows, docs/ACTIVE_TASKS.md, docs/RELEASES.md, scripts/verify-apple-binary.sh."
+      },
+      {
+        "id": "33c24514256ea137412ad719829d419b8dea3d16",
+        "title": "fix(ci): validate the build 76 Apple executables before publication (#26)",
+        "detail": "fix(ci): pass Apple executables before architecture names for build 76"
+      },
+      {
+        "id": "db5ae4ccdf6d324a66d00e53e9689439121dc6a5",
+        "title": "test(protection): verify recovery between iOS and Android in both directions",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/TESTING.md, docs/reports, packages/protected-storage."
+      },
+      {
+        "id": "3e2cef70a59566c18e5ed8e9d625d762ea3cbca4",
+        "title": "docs(release): verify signed 1.19.0 deployment and installed update recovery",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports, uads.json."
+      },
+      {
+        "id": "505a065b2e176bc7eae037d9cd9b497e2b13fbc5",
+        "title": "docs(operations): record post-switch backup recovery with both API versions",
+        "detail": "Changed areas: docs/reports."
+      },
+      {
+        "id": "e4249aad4386e387bc802a09c3b1c3722f7f1898",
+        "title": "feat(mail): provide a bounded formatted reader and recheck mailbox access after parsing",
+        "detail": "Changed areas: docs/SECURITY.md, services/api."
+      },
+      {
+        "id": "8f1dc2493b717334bed2faf559dd875a200e5bbe",
+        "title": "feat(mail): simplify the mobile inbox and show sender profiles and formatted messages",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/MAIL.md, docs/TASKS_ARCHIVE.md, docs/reports and 1 more."
+      }
+    ]
+  },
   "1.19.0": {
     "revision": "7344fcc2038f584075b2303b86a261a4a0b2024f",
     "commits": [
