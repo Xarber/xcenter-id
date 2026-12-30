@@ -5,6 +5,7 @@ import {readJson} from './server.mjs';
 import {createHash} from 'node:crypto';
 import { simpleParser } from 'mailparser';
 import { convert } from 'html-to-text';
+import {mailPresentation} from './mail-reader.mjs';
 
 const inbox = '/account/inbox';
 const itemPath = /^\/account\/inbox\/([0-9a-f-]{36})(?:\/(view|attachments\/([0-9]{1,4})))?$/;
@@ -160,7 +161,8 @@ export async function handleInbox(req, res, path, accounts, mail) {
       if (cursors.length > 1 || (cursors.length && !cursor)) {
         json(res,{error:'Invalid inbox page.'},400);
       } else {
-        const page=mail.page(session.owner,cursor ? {received:Number(cursor[1]),id:cursor[2]} : null);
+        const revision=mail.mailboxRevision?.(owner);
+        const page=mail.page(owner,cursor ? {received:Number(cursor[1]),id:cursor[2]} : null);
         for(const item of page.messages){
           try{
             const raw=mail.retrieve(session.owner,item.id);
@@ -170,6 +172,10 @@ export async function handleInbox(req, res, path, accounts, mail) {
             item.from=parsed.from?.text.slice(0,160);
             item.preview=(parsed.text??(parsed.html?convert(parsed.html,{selectors:[{selector:'img',format:'skip'}]}):'')).replace(/\s+/g,' ').trim().slice(0,180);
           }catch{/* The original remains accessible in the message reader. */}
+        }
+        if(accounts.current(req)?.owner!==owner)return json(res,{error:'Sign in again.'},403),true;
+        if(mail.messageState&&revision!==mail.mailboxRevision?.(owner)){
+          page.messages=page.messages.filter(item=>mail.messageState(owner,item.id));
         }
         json(res,page);
       }
@@ -181,16 +187,21 @@ export async function handleInbox(req, res, path, accounts, mail) {
         const parsed = await simpleParser(message,{
           skipImageLinks:true, skipTextToHtml:true, skipHtmlToText:true,
         });
+        // The account or the message can disappear while the MIME parser yields.
+        // Recheck before exposing headers, an attachment, or its metadata.
+        if(accounts.current(req)?.owner!==owner)return json(res,{error:'Sign in again.'},403),true;
+        const state=mail.messageState?.(owner,match[1]);
+        if(mail.messageState&&!state)return json(res,{error:'Email not found.'},404),true;
         if (match[2] === 'view') {
           json(res,{
-            ...mail.messageState?.(session.owner,match[1]),
+            ...state,
             sha256:createHash('sha256').update(message).digest('hex'),
             address:parsed.from?.value?.[0]?.address??'',
             toAddress:parsed.to?.value?.[0]?.address??'',
             hasHtml:!!parsed.html,
             formatted:parsed.headers.get('x-xcenter-formatted')==='1',
             to:(parsed.to?.text??'').slice(0,500),
-            badges:mail.trust?.(session.owner,match[1])??{verified:false,admin:false},
+            ...mailPresentation(parsed,mail.trust?.(session.owner,match[1]),accounts),
             from:(parsed.from?.text ?? '').slice(0,500),
             subject:(parsed.subject ?? '').slice(0,500),
             text:(parsed.text ?? (parsed.html ? convert(parsed.html, {
