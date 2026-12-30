@@ -16,7 +16,11 @@ private struct FixtureSigner: DeviceSigner {
 }
 
 private final class FixtureStore: DeviceCustody {
+    #if targetEnvironment(simulator) && XID_CHECK_APPLE_SIGNER
+    typealias Signer = AppleSigner
+    #else
     typealias Signer = FixtureSigner
+    #endif
     var rows: [String: Data] = [:]
     var preventReopen = false
     func add(_ id: String, data: Data) throws {

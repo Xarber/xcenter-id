@@ -10,23 +10,63 @@ import {join} from 'node:path';
 import {createInterface} from 'node:readline';
 import {execFileSync,spawn} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {parseArgs} from 'node:util';
 import {openProtectedVault} from '../../../services/api/protected-vault.mjs';
 import {approveDevice,newDevice,pairingFingerprint,prepareVault,protectedCollection,recoveryReader,temporaryReader} from '../client.mjs';
 import {createDeviceSigningKey,proveRecovery,signDeviceRevocation} from '../crypto.mjs';
 
 const cwd=fileURLToPath(new URL('../',import.meta.url));
+const {positionals:[platform],values:{simulator,signer}}=parseArgs({
+  allowPositionals:true,options:{simulator:{type:'string'},signer:{type:'boolean'}},
+});
+if(simulator!==undefined)assert.ok(simulator,'Specify the exact simulator ID.');
+if(signer)assert.ok(platform==='apple'&&simulator,'--signer requires an Apple simulator.');
 const build=mkdtempSync(join(tmpdir(),'xid-custody-'));
-const platform=process.argv[2];
+let cleanupTarget;
 function compile(command,args){
   execFileSync(command,args,{cwd,timeout:120_000,stdio:['ignore','inherit','inherit']});
 }
+
+// Use a disposable emulator only. The DEX contains the fixture, never test data.
+function androidEmulator(serial){
+  assert.match(serial,/^emulator-[0-9]+$/);
+  const sdk=process.env.ANDROID_HOME;
+  assert.ok(sdk,'Set ANDROID_HOME to the installed SDK.');
+  const adb=join(sdk,'platform-tools/adb'),target=['-s',serial];
+  const property=name=>execFileSync(adb,[...target,'shell','getprop',name],{encoding:'utf8',timeout:10000}).trim();
+  assert.equal(property('ro.kernel.qemu'),'1','Only an Android emulator can run this fixture.');
+  assert.ok(Number(property('ro.build.version.sdk'))>=36,'Use an API 36 or newer emulator.');
+  const jar=join(build,'classes.jar');
+  compile('jar',['--create','--file',jar,'-C',build,'it']);
+  compile(join(sdk,'build-tools/37.0.0/d8'),['--min-api','36','--lib',join(sdk,'platforms/android-36/android.jar'),'--output',build,jar]);
+  const dir='/data/local/tmp/xid-custody-'+randomBytes(12).toString('hex');
+  const dex=dir+'/check.dex';
+  compile(adb,[...target,'shell','mkdir','-m','700',dir]);
+  // The host scenario also writes private revision floors in its working directory.
+  cleanupTarget=()=>compile(adb,[...target,'shell','rm','-r',dir]);
+  compile(adb,[...target,'push',join(build,'classes.dex'),dex]);
+  compile(adb,[...target,'shell','chmod','400',dex]);
+  return [adb,...target,'shell','-T','cd '+dir+' && CLASSPATH='+dex+' app_process /system/bin it.xcenter.pilot.AndroidCheck'];
+}
+
 function harness(){
   if(platform==='apple'){
     const executable=join(build,'check');
-    compile('swiftc',['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
+    const args=['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
       'apple/VaultCustody.swift','apple/VaultPairing.swift','apple/VaultEnrollment.swift','apple/VaultManager.swift','apple/VaultReview.swift','apple/VaultRevision.swift',
       'apple/VaultHost.swift','apple/VaultChannel.swift','apple/VaultText.swift',
-      'checks/AppleCheck.swift','-o',executable]);
+      'checks/AppleCheck.swift','-o',executable];
+    if(simulator){
+      assert.match(simulator,/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i);
+      const sdk=['--sdk','iphonesimulator'];
+      const path=execFileSync('xcrun',[...sdk,'--show-sdk-path'],{encoding:'utf8'}).trim();
+      const arch=process.arch==='arm64'?'arm64':'x86_64';
+      compile('xcrun',[...sdk,'swiftc','-sdk',path,'-module-cache-path',join(build,'swift-cache'),
+        '-target',arch+'-apple-ios18.0-simulator',...(signer?['-D','XID_CHECK_APPLE_SIGNER']:[]),...args]);
+      const set=process.env.XID_SIMULATOR_SET;
+      return ['xcrun','simctl',...(set?['--set',set]:[]),'spawn',simulator,executable];
+    }
+    compile('swiftc',args);
     return [executable];
   }
   if(platform==='android'){
@@ -34,7 +74,7 @@ function harness(){
       'android/VaultWire.java','android/RevisionFiles.java','android/ProtectedDevice.java','android/VaultReview.java','android/VaultEnrollment.java',
       'android/VaultHost.java','android/VaultChannel.java','android/VaultState.java',
       'checks/AndroidHostCheck.java','checks/AndroidCheck.java']);
-    return ['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
+    return simulator?androidEmulator(simulator):['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }
   throw Error('Choose apple or android.');
 }
@@ -222,5 +262,5 @@ try{
   await exercise(command,'host');
   for(const scenario of ['wrong-approval','logout','ok','recover','setup'])await exercise(command,scenario);
 }finally{
-  rmSync(build,{recursive:true,force:true});
+  try{cleanupTarget?.();}finally{rmSync(build,{recursive:true,force:true});}
 }

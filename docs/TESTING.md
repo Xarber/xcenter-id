@@ -129,6 +129,20 @@ For a real iPhone acceptance check, start with an empty calendar, let the accoun
 
 The device job runs `node packages/protected-storage/checks/interop.mjs apple` on a clean checkout before any API packages are installed. Keep the host transport and the bounded request reader in `services/api/request-json.mjs` independent of the full server import graph. The API job imports both native fixture entry points before `npm ci`. The server re-exports the same reader and uses the same error class, body limits and status codes. Run `node --test services/api/request-json.test.mjs` after installing the locked API dependencies to check parity. On an available Apple toolchain, exercise the actual Swift harness in a clean source archive.
 
+### Protection checks on disposable simulators
+
+The same six scenarios can run inside an already booted iOS simulator or Android emulator. Supply the actual target ID to avoid testing the host by mistake. The fixtures use synthetic accounts, an in-memory service and disposable test keys. They never use the installed dashboard's credentials. Set `TMPDIR` on the development volume first. For a private CoreSimulator device set, also set `XID_SIMULATOR_SET` to its absolute path.
+
+```sh
+node packages/protected-storage/checks/interop.mjs apple --simulator "$IOS_UDID"
+node packages/protected-storage/checks/interop.mjs apple --simulator "$IOS_UDID" --signer
+node packages/protected-storage/checks/interop.mjs android --simulator "$ANDROID_SERIAL"
+```
+
+The Apple checks target iOS 18 or later. The second runs the app's Apple signing implementation with the simulator's signing service. The fixture store stays in memory. An unavailable signer fails the check. The Android command uses Java 17 and the installed SDK at `ANDROID_HOME`, platform 36, Build Tools 37.0.0 and an API 36 or newer emulator. Use an `emulator-<port>` serial and the corresponding `ADB_SERVER_SOCKET` if using a private ADB server. The harness requires an emulator property before staging test code and removes its unique temporary directory on exit.
+
+These are protocol and signing checks. Separate device acceptance must cover the real first-party host, local authentication, durable protected key storage, lost-device recovery and revocation. A software-backed Android emulator should refuse hardware enrollment.
+
 ### Public entry traffic
 
 After verifying a local signed export, run `node services/api/scripts/measure-dashboard-entry.mjs /path/to/release/web`. It serves only that public directory over a temporary loopback port. It compares decompressed content with local files, then checks repeated and conditional requests for eight public routes at concurrency 1, 32 and 128. It counts HTTP body bytes, excluding headers, TLS and unrelated assets. Repeat on the same export with the same runtime for comparisons. This is a local server benchmark, not a browser rendering measurement. Run `node --test services/api/dashboard-assets.test.mjs` to check cache lifetimes, replacement, symlink rejection, revision freshness and validators.
