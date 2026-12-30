@@ -1,6 +1,6 @@
 # Active tasks
 
-Updated 29 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
+Updated 30 December 2026 on `testing`. [Full ledger and original requests](TASKS_ARCHIVE.md) preserves order, acceptance criteria, history and superseded decisions. Append dated evidence to the ledger. [Previous report](reports/queue-2026-12-25.md). A successful source check does not imply installed or production acceptance.
 
 ## Production and builds · 29 December 2026
 
@@ -18,7 +18,7 @@ Updated 29 December 2026 on `testing`. [Full ledger and original requests](TASKS
 
 **29 December 2026, 04:10 UTC · AUTHN-384 · Paused at the requested weekly cutoff.** 50% remaining, reset 4 January 2027 at 23:38:38 UTC. No five-hour reading or reset time was exposed. Development through `1058fee` on `testing` only. [Report and remaining checks](reports/queue-2026-12-29.md#weekly-checkpoint). No new binaries, deployment or production migration.
 
-**Next on resume** — AUTHN-385 resolved the stale component types and checked the new signed preview ordering. Keep AUTHN-178 / 348 protection review and restore testing, installed mobile coverage, and AUTHN-340 / 352 update activation and rollback open. The user requested a stop after build 75 delivery.
+**Next on resume** — See [AUTHN-386 simulator evidence](reports/simulator-75-2026-12-30.md). Ship and recheck the Android storage and layout repair in a new paired build. Keep AUTHN-178 / 348 protection review and physical recovery testing and AUTHN-340 / 352 matching update activation and rollback open.
 
 See the [25 December queue review](reports/queue-2026-12-25.md) for appliance recovery, source verification, limits and remaining acceptance checks. Testing builds remain separate from stable installer releases.
 
@@ -139,3 +139,7 @@ Next run the configured quality workflow for the newer testing head or use an ex
 **AUTHN-385 · Verified · 29 December 2026 · Build 75 and production deployment.** At `27fd60e` all four source checks, four mobile jobs and four desktop jobs passed. Matched the signed dashboard to production, confirmed recovery with all seven databases and verified the locally built unsigned iOS archive uploaded to iCloud. [Evidence, installer hashes and runtime limits](reports/preview-75-2026-12-29.md). The regular queue remains paused as requested.
 
 **AUTHN-385 · Build preparation complete.** 1.18.0 / 75 uses the reviewed work through `6733a85`. The workspace dependency was an old packed copy with no QR action or icon prop. A fresh copy from the existing package and a clean SSD install both passed strict type checking. All 284 dashboard tests passed on the clean install, with no untranslated strings flagged in 160 screens and zero dashboard audit findings. The [four hosted checks](https://github.com/Xarber/xcenter-id/actions/runs/52445980013) passed on the prior API and desktop code. Updated the release archive and six translations. Existing [screen evidence](reports/queue-2026-12-29.md) covers the changed areas. The remaining work for this request depends on the signed export and device builds. Keep the existing production storage format and the 1.17.0 rollback.
+
+**AUTHN-386 · Verified within simulator scope · 30 December 2026 · OTA, offline access and Advanced Data Protection.** [Report, screenshots and limits](reports/simulator-75-2026-12-30.md). Build 75 started on iOS 18.6 and Android 16. In signed-in test clients, offline account separation, saved photo access, queued notes, reminders, uploads and expiry passed after `5acbeaf`. Web and macOS checks passed. Browser fixtures were repaired in `e0a710f`. Protection checks in `d275143` passed on both simulators. Production remained on `27fd60e`.
+
+**Implementation and release gaps** — Android needs a new binary for the private storage correction. Reconnection revalidates ordinary folders and closes the saved note preview. Keep this restriction for protected content. For ordinary files, test safe reopening after access and the item revision are rechecked. Build 75 has no matching published mobile OTA and the desktop feed is still 1.15.0. Test actual activation and rollback with matching signed exports, including the independent local iPhone runtime. Android refused software-only custody as expected. Check physical key storage, enrollment, recovery and independent review before enabling the protection pilot. No production rollout or data migration was requested in this check.
