@@ -1,4 +1,4 @@
-import {directoryCache,mailboxCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,mailboxCache,messageCacheQueue,changedPortrait,changesStoredMail,retiredMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -44,16 +44,15 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     }
     throw new Error(unavailableOffline());
   }
-  const removed=deletedMessageViews(path,method,payload);
-  const offlineBefore=removed.length||method==='PATCH'&&path.startsWith('inbox')||cacheRead&&path!=='me'
+  const offlineBefore=changesStoredMail(path,method)||cacheRead&&path!=='me'
     ?(await import('./offline-music.web')).offlineVaultOwner():null;
   const response = await fetch('/account/'+path,{ method, signal, cache:'no-store', ...(path==='me'?{headers:{'X-XID-Avatar':'inline'}}:{}), ...(payload ? {
     headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:JSON.stringify(payload),
   } : {}) });
   const result = await response.json().catch(() => null);
   signal?.throwIfAborted();
-  const expired=response.status===404?deletedMessageViews(path,method,payload,response.status):removed;
-  if(offlineBefore&&expired.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted))
+  const expired=offlineBefore?retiredMessageViews(path,method,payload,response.status,result,offlineBefore):[];
+  if(offlineBefore&&expired.length)
     await messages.remove(
       ()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)),
       ()=>import('./offline-music.web').then(cache=>cache.updateWebMailbox(offlineBefore,index=>forgetMailRows(index,expired)))

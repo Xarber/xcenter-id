@@ -16,7 +16,7 @@ test('offline profile retains the inline avatar without unrelated response prope
   assert.equal(sanitizeDashboardRead('me',{account:{profile},sessionExpiresAt,locked:true}),null);
 });
 
-import {deletedMessageViews} from './offline-dashboard-data.ts';
+import {deletedMessageViews,retiredMessageViews} from './offline-dashboard-data.ts';
 test('only permanent inbox deletion invalidates the corresponding message views',()=>{
   const id='00000000-0000-4000-8000-000000000001';
   const data={ids:[id,id,'../me',null]};
@@ -29,6 +29,31 @@ test('a server-confirmed missing message expires the local copy, but outages ret
   assert.deepEqual(deletedMessageViews(path,'GET',undefined,404),[path]);
   assert.deepEqual(deletedMessageViews(path,'GET',undefined,503),[]);
   assert.deepEqual(deletedMessageViews('me','GET',undefined,404),[]);
+});
+
+test('only a confirmed replacement retires the prior draft reader copy',()=>{
+  const id='00000000-0000-4000-8000-000000000001',next='00000000-0000-4000-8000-000000000002';
+  const path='inbox/'+id,old=[path+'/view'];
+  const update={action:'update',id,owner:'self',operation:'same-edit'};
+  const receipt={owner:'self',operation:'same-edit',id:next};
+  const expire=(request,reply,code=201)=>retiredMessageViews('inbox/draft-sync','POST',request,code,reply,'self');
+  assert.deepEqual(expire(update,receipt),old);
+  for(const reply of [null,{},{...receipt,id},{...receipt,id:'../me'},{...receipt,owner:'other'},{...receipt,operation:'lost'}])
+    assert.deepEqual(expire(update,reply),[]);
+  for(const request of [undefined,{...update,id:'../me'},{...update,action:'create'},{...update,operation:''},{...update,owner:'other'}])
+    assert.deepEqual(expire(request,receipt),[]);
+  for(const status of [202,403,412,500])assert.deepEqual(expire(update,receipt,status),[]);
+  assert.deepEqual(retiredMessageViews('inbox/drafts','POST',{id},201,{id:next},'self'),old);
+  assert.deepEqual(retiredMessageViews('inbox/drafts','POST',{id},409,{},'self'),[]);
+  assert.deepEqual(retiredMessageViews('mail/send','POST',{draftId:id},200,{ok:true,sentCopy:true},'self'),old);
+  assert.deepEqual(retiredMessageViews('mail/send','POST',{draftId:id},200,{ok:true,sentCopy:false},'self'),[]);
+  assert.deepEqual(retiredMessageViews('mail/send','POST',{draftId:id},503,{ok:true,sentCopy:true},'self'),[]);
+  assert.deepEqual(retiredMessageViews(path+'/view','GET',undefined,404,null,'self'),old);
+  assert.deepEqual(retiredMessageViews(path,'DELETE',undefined,200,{ok:true},'self'),old);
+  assert.deepEqual(retiredMessageViews(path,'DELETE',undefined,403,{ok:true},'self'),[]);
+  assert.deepEqual(retiredMessageViews('inbox','DELETE',{ids:[id]},200,{deleted:1},'self'),old);
+  assert.deepEqual(retiredMessageViews('inbox','DELETE',{ids:[id]},200,{deleted:0},'self'),[]);
+  assert.deepEqual(retiredMessageViews('inbox','PATCH',{ids:[id]},200,{updated:1},'self'),[]);
 });
 
 import {mailboxCache,messageCacheQueue} from './offline-dashboard-data.ts';

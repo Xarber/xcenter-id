@@ -156,6 +156,8 @@ Keep the same private mail storage key available to the dashboard, mail submissi
 
 After you save an offline edit, the inbox shows the newer draft under **Drafts on this device**. The older copy stays in storage but disappears from the list until you discard the edit or a conflict requires both versions. Opening the inbox again reloads this list even when the previous page stayed open behind the message. An empty recipient appears as **No recipient**.
 
+On both web and native, a confirmed replacement retires the previous draft’s saved reader entry and refreshes the mailbox list. A confirmed send with a saved sent copy also retires the draft. A conflict, rejected save or missed response keeps the original available. This cleanup applies to the acknowledged message IDs. It does not retroactively erase entries orphaned by earlier versions, which remain subject to normal cache expiry and account removal.
+
 Mail saves your own new and revised drafts with the IMAP draft and seen flags. This keeps them out of the unread count. Retrying an acknowledged save leaves subsequent flag changes alone. Existing drafts and the flags supplied by other IMAP clients are unaffected.
 
 The dashboard uses `POST /account/inbox/draft-sync` for explicitly saved offline drafts. This is a separate, authenticated dashboard route so older servers reject the request without writing duplicate drafts. It accepts the ordinary draft fields with an owner UUID, random operation UUID, device save time in milliseconds (`issued`), and `create` or `update`. Updates require the ID that is still in Drafts. It rechecks the session, origin and sender before committing. MIME assembly is local and never submits mail. Other apps do not inherit mailbox access.

@@ -1,5 +1,5 @@
 import {identityOrigin} from './service-domains.ts';
-import {directoryCache,mailboxCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,mailboxCache,messageCacheQueue,changedPortrait,retiredMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -91,8 +91,8 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     throw new TypeError(failure instanceof Error?failure.message:requiresConnection());
   });
   const result=await response.json().catch(()=>null);
-  const removed=deletedMessageViews(path,method,data,response.status);
-  if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
+  const removed=scoped&&retiredMessageViews(path,method,data,response.status,result,scoped.owner);
+  if(removed?.length&&scoped&&token)
     await messages.remove(
       ()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)),
       ()=>import('./native-offline-music').then(cache=>cache.updateNativeMailbox(scoped.owner,token,index=>forgetMailRows(index,removed)))
