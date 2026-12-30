@@ -281,6 +281,11 @@ test('draft sync is owner-bound, idempotent after a lost response and never re-c
   const next=reopen();
   assert.deepEqual(await draftSync(next,draft),saved);
   assert.equal(next.imapList('a','Drafts').length,1);
+  assert.deepEqual(next.imapList('a','Drafts')[0].flags.sort(),['\\Draft','\\Seen']);
+  // Retrying a confirmed save must not undo a subsequent user flag change.
+  assert.ok(next.imapFlags('a',saved.body.id,['\\Draft']));
+  assert.deepEqual(await draftSync(next,draft),saved);
+  assert.deepEqual(next.imapList('a','Drafts')[0].flags,['\\Draft']);
   assert.equal(next.imapList('a','INBOX').length,0);
   assert.equal(next.imapList('a','Sent').length,0);
   assert.equal((await draftSync(next,{...draft,text:'substitution'})).status,412);
@@ -289,6 +294,7 @@ test('draft sync is owner-bound, idempotent after a lost response and never re-c
   const change={...pendingDraft(),action:'update',subject:'Revised',id:saved.body.id};
   const replaced=await draftSync(next,change);
   assert.equal(replaced.status,201);
+  assert.deepEqual(next.imapList('a','Drafts')[0].flags.sort(),['\\Draft','\\Seen']);
   assert.notEqual(replaced.body.id,saved.body.id);
   assert.deepEqual(await draftSync(next,draft),saved);
   assert.deepEqual(await draftSync(next,change),replaced);

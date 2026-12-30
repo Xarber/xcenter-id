@@ -154,6 +154,8 @@ Keep the same private mail storage key available to the dashboard, mail submissi
 
 ### Retrying a draft after reconnecting
 
+Mail saves your own new and revised drafts with the IMAP draft and seen flags. This keeps them out of the unread count. Retrying an acknowledged save leaves subsequent flag changes alone. Existing drafts and the flags supplied by other IMAP clients are unaffected.
+
 The dashboard uses `POST /account/inbox/draft-sync` for explicitly saved offline drafts. This is a separate, authenticated dashboard route so older servers reject the request without writing duplicate drafts. It accepts the ordinary draft fields with an owner UUID, random operation UUID, device save time in milliseconds (`issued`), and `create` or `update`. Updates require the ID that is still in Drafts. It rechecks the session, origin and sender before committing. MIME assembly is local and never submits mail. Other apps do not inherit mailbox access.
 
 The message and its receipt commit in one transaction. A keyed digest binds the fields, including attachment and prior ID. Retrying the identical request returns the same saved ID even if the message subsequently moved, preventing accidental recreation. A different payload cannot reuse the same receipt. Receipts contain no cleartext mail content. The server accepts device save times up to one day ahead and retains receipts for 90 days from that time, rejecting older operations. Cleanup runs on subsequent sync writes and on account deletion. At 10,000 live receipts per account, mailbox quota, or a stale draft ID, storage returns 412 and the client retains the local copy. Explicit online sending still uses the separate mail submission action.

@@ -275,10 +275,13 @@ test('dashboard mailbox uses IMAP folders and flags, with account-scoped drafts 
   const [saved,draft]=await request('/drafts',{subject:'Note',text:'**Draft**',formatted:true});
   assert.equal(saved,201);
   assert.equal(mail.imapList('reader','Drafts')[0].flags.includes('\\Draft'),true);
+  assert.equal((await request('?folder=Drafts&filter=unread'))[1].total,0);
+  assert.equal((await request('?folder=Drafts'))[1].folders.find(f=>f.name==='Drafts').unread,0);
   assert.equal((await request('/'+draft.id+'/view'))[1].formatted,true);
   assert.equal((await request('/drafts',{id:draft.id,subject:'Other account'},'POST','other'))[0],409);
   const [updated,revision]=await request('/drafts',{id:draft.id,to:'sender@example.test',subject:'Revised note',text:'Ready'});
   assert.equal(updated,201);
+  assert.equal((await request('?folder=Drafts&filter=read'))[1].messages[0].id,revision.id);
   assert.equal((await request('/'+revision.id+'/view'))[1].toAddress,'sender@example.test');
   assert.equal((await request('/'+draft.id+'/view'))[0],404);
   assert.equal(mail.saveSent('reader',message,revision.id),true);
