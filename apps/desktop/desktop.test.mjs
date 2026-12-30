@@ -202,10 +202,13 @@ test('developer record folders are scoped, paginated and revision-safe',async()=
   await client.close();
 });
 
-test('desktop preferences retain only supported booleans',async()=>{
+test('desktop preferences retain only supported flags and an approved update digest',async()=>{
   const {parseDesktopPreferences}=await import('./desktop-preferences.mjs');
-  assert.deepEqual(parseDesktopPreferences(null),{runInBackground:true,finderEnabled:true});
-  assert.deepEqual(parseDesktopPreferences({runInBackground:false,finderEnabled:false,extra:'anything'}),{runInBackground:false,finderEnabled:false});
+  const defaults={autoCheck:true,autoDownload:true,requestedUpdate:null};
+  assert.deepEqual(parseDesktopPreferences(null),{...defaults,runInBackground:true,finderEnabled:true});
+  assert.equal(parseDesktopPreferences({requestedUpdate:'file:///tmp'}).requestedUpdate,null);
+  assert.equal(parseDesktopPreferences({requestedUpdate:'a'.repeat(64)}).requestedUpdate,'a'.repeat(64));
+  assert.deepEqual(parseDesktopPreferences({runInBackground:false,finderEnabled:false,extra:'anything'}),{...defaults,runInBackground:false,finderEnabled:false});
 });
 
 test('Finder listing bursts coalesce and failed or stale listings are never cached',async()=>{

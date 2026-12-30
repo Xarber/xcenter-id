@@ -338,6 +338,8 @@ export function createBundleTransport({
     async stageUpdate({
       store,
       local=null,
+      previewOnly=false,
+      expectedDigest=null,
       signal
     }){
       if(!store||
@@ -377,6 +379,34 @@ export function createBundleTransport({
           ...decision,
           candidate:null
         });
+
+      if(expectedDigest!==null&&candidate.digest!==expectedDigest)
+        return Object.freeze({action:'keep-local',reason:'release-changed',candidate:null});
+
+      if(previewOnly){
+        const {manifest}=candidate;
+        const entry=manifest.files.find(file=>file.path==='assets/xid-update.json');
+        let notes=[];
+        if(entry){
+          if(!entry.size||entry.size>16384)throw new Error('Invalid dashboard release notes size');
+          const bytes=await retrieveBytes({
+            url:assetURL(candidate.digest,entry.path),limit:entry.size,exactSize:entry.size,
+            fetchImpl,signal:updateSignal
+          });
+          verifyBundleAsset(entry,bytes);
+          const details=JSON.parse(bytes.toString('utf8'));
+          if(details.version!==manifest.version||!Array.isArray(details.features)||
+            !details.features.every(row=>Array.isArray(row)&&row.length===3&&
+              row.every(v=>typeof v==='string'&&v.trim()&&v.length<=500)))
+            throw new Error('Invalid dashboard release notes');
+          notes=details.features.slice(0,3).map(([,title,description])=>({title,description}));
+          if(notes.length<3&&typeof details.fixes?.[0]==='string')
+            notes.push({title:'Fixes & Improvements',description:details.fixes[0].slice(0,500)});
+        }
+        return Object.freeze({action:'available',reason:decision.reason,candidate:null,
+          digest:candidate.digest,version:manifest.version,notes,
+          bytes:manifest.files.reduce((sum,file)=>sum+file.size,0)});
+      }
 
       updateSignal.throwIfAborted();
 

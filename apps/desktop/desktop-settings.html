@@ -104,14 +104,34 @@ input:focus-visible{outline:2px solid Highlight;outline-offset:4px}input:disable
 @media(prefers-color-scheme:dark){
   .ota-verified{color:#75d7ae}
 }
+#updates .ota-heading{margin:14px 0 0}
+#updateNotes{padding-bottom:10px;overflow-wrap:anywhere}
+#updateNotes p{margin-bottom:6px}
+#updateControls{margin:12px 0 15px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+#updateControls :focus-visible{outline:2px solid Highlight;outline-offset:3px}
+#updateAction{background:#2454bc;color:#fff}
+#updateStatus{margin-top:8px;color:CanvasText}
+#updates .ota-button:active{transform:translateY(1px)}
+[hidden]{display:none!important}
 </style>
 <h1>Desktop settings</h1>
-<p>Keep your account files available in Finder.</p>
-<section aria-label="Finder and startup">
+<section id="macSettings" hidden aria-label="Finder and startup">
 <label><div><strong>Finder integration</strong><p>Automatically connect your account volumes in Finder.</p></div><input id="finder" type="checkbox" role="switch" disabled></label>
 <label><div><strong>Keep running in the background</strong><p>Keep account volumes connected when you close the window or press ⌘Q.</p></div><input id="background" type="checkbox" role="switch" disabled></label>
 <label><div><strong>Open at login</strong><p>Launch X-Center ID when you sign in to your Mac.</p></div><input id="startup" type="checkbox" role="switch" disabled></label>
 <div class="status"><div><strong>Finder connection</strong><p id="status" role="status">Checking account volumes…</p></div></div>
+</section>
+<section id="updates" aria-label="Dashboard updates" hidden>
+  <div class="ota-heading"><h2>Dashboard updates</h2></div>
+  <label><div><strong>Check automatically</strong><p>Look for updates when you open or return to X-Center ID.</p></div><input id="autoCheck" type="checkbox" role="switch"></label>
+  <label><div><strong>Download automatically</strong><p>Apply verified updates the next time you open the app.</p></div><input id="autoDownload" type="checkbox" role="switch"></label>
+  <p id="updateStatus" role="status"></p>
+  <p id="checkedAt"></p>
+  <div id="updateControls">
+    <button class="ota-button" id="checkUpdate">Check for updates</button>
+    <button class="ota-button" id="updateAction" hidden>Download</button>
+  </div>
+  <div id="updateNotes" hidden></div>
 </section>
 <section id="otaDiagnostics" hidden aria-label="Update diagnostics">
   <div class="ota-heading">

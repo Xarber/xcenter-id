@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { authorizationEntry, interactionReturn, nativeReturn } from '../src/authorization-route.ts';
 
 const root = process.argv[2] ?? 'dist';
+const [release] = JSON.parse(await readFile(new URL('../src/release-history.json', import.meta.url), 'utf8'));
+// Include small release notes in the signed file list without changing the
+// manifest format understood by older desktop shells.
+await mkdir(join(root,'assets'),{recursive:true});
+await writeFile(join(root,'assets/xid-update.json'),JSON.stringify({
+  version:release.version,features:release.features.slice(0,3),fixes:release.fixes.slice(0,1)
+}));
 const paths = (await readdir(root, { recursive: true, withFileTypes: true }))
   .filter((entry) => entry.isFile())
   .map((entry) => join(entry.parentPath, entry.name).slice(root.length).replace(/^\/?/, '/'));
@@ -13,7 +20,6 @@ const htmlPath = join(root, 'index.html');
 const original = await readFile(htmlPath, 'utf8');
 const revision = process.env.GITHUB_SHA ?? '';
 if (revision && !/^[a-f0-9]{40}$/.test(revision)) throw Error('Invalid web revision');
-const [release] = JSON.parse(await readFile(new URL('../src/release-history.json', import.meta.url), 'utf8'));
 const hashes = {};
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 for (const path of assets) hashes[path] = sha256(await readFile(join(root, path.slice(1))));

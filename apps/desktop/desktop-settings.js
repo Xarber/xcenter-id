@@ -3,6 +3,65 @@ const background=document.querySelector('#background'),startup=document.querySel
 const version=document.querySelector('#version');
 const finder=document.querySelector('#finder');
 let busy=false;
+const checkButton=document.querySelector('#checkUpdate');
+const updateAction=document.querySelector('#updateAction');
+const updateStatus=document.querySelector('#updateStatus');
+const updateNotes=document.querySelector('#updateNotes');
+const autoCheck=document.querySelector('#autoCheck');
+const autoDownload=document.querySelector('#autoDownload');
+let updateBusy=false,offered=null,restart=false;
+function renderUpdates(model){
+  document.querySelector('#macSettings').hidden=!model.mac;
+  document.querySelector('#updates').hidden=!model.updatesEnabled;
+  if(!model.updatesEnabled||updateBusy)return;
+  autoCheck.checked=model.autoCheck;autoDownload.checked=model.autoDownload;
+  const {checkedAt,result,working}=model.updates;
+  const available=result?.action==='available';
+  offered=available?result.digest:null;
+  restart=!!model.requestedUpdate;
+  autoCheck.disabled=autoDownload.disabled=checkButton.disabled=updateAction.disabled=working||busy;
+  if(!model.autoCheck)autoDownload.disabled=true;
+  const description=working?'Checking for updates…':
+    restart?'Update downloaded. Save your work before restarting.':
+    available?'Version '+result.version+' is available · '+new Intl.NumberFormat(undefined,{style:'unit',unit:'megabyte',maximumFractionDigits:1}).format(result.bytes/1000000):
+    result?.action==='staged'?'Update verified. It will be checked again at launch.':
+    result?.reason==='release-changed'?'A different version is available. Check again to review it.':
+    ['local-newer','current'].includes(result?.reason)?'Your dashboard is up to date.':
+    result?.reason==='incompatible'?'This release needs a newer desktop app.':
+    result?'Could not verify an update. Your current dashboard is still available.':'Check for a newer signed dashboard.';
+  if(updateStatus.textContent!==description)updateStatus.textContent=description;
+  document.querySelector('#checkedAt').textContent=checkedAt?'Last checked '+new Date(checkedAt).toLocaleString():'';
+  updateAction.hidden=!available&&!restart;
+  updateAction.textContent=restart?'Restart & apply':'Download';
+  const identity=offered||'';
+  if(updateNotes.dataset.digest!==identity){
+    updateNotes.dataset.digest=identity;
+    updateNotes.replaceChildren();
+    for(const row of result?.notes??[]){
+      updateNotes.append(element('strong','',row.title),element('p','',row.description));
+    }
+    updateNotes.hidden=!updateNotes.childElementCount;
+  }
+}
+async function runUpdate(approve){
+  if(updateBusy||busy)return;
+  updateBusy=true;
+  autoCheck.disabled=autoDownload.disabled=checkButton.disabled=updateAction.disabled=true;
+  updateStatus.textContent=approve?(restart?'Restarting…':'Downloading and verifying…'):'Checking for updates…';
+  let failed=false;
+  try{
+    if(approve&&restart){if(!await window.desktopSettings.restart())failed=true;}
+    else await window.desktopSettings.check(approve?offered:null);
+  }catch{failed=true;}
+  finally{
+    updateBusy=false;await refresh();
+    if(failed)showMessage('Could not apply the update. Check again.');
+  }
+}
+autoCheck.addEventListener('change',()=>void change('autoCheck',autoCheck.checked));
+autoDownload.addEventListener('change',()=>void change('autoDownload',autoDownload.checked));
+checkButton.addEventListener('click',()=>void runUpdate(false));
+updateAction.addEventListener('click',()=>void runUpdate(true));
 function showMessage(text){
   message.textContent=text;message.hidden=!text;
 }
@@ -10,6 +69,8 @@ async function refresh(){
   if(busy)return;
   try{
     const model=await window.desktopSettings.get();
+    if(busy)return;
+    renderUpdates(model);
     background.checked=model.runInBackground;startup.checked=model.openAtLogin;finder.checked=model.finderEnabled;
     status.textContent=model.finderStatus;
     version.textContent='Desktop app version '+model.desktopVersion;
@@ -22,7 +83,7 @@ async function change(key,value){
   let failure=false;
   try{await window.desktopSettings.set({[key]:value});}
   catch{failure=true;}
-  finally{busy=false;await refresh();if(failure)showMessage(key==='finderEnabled'?'Close any open account files in Finder and try again.':'Could not change this setting. Check your Mac’s Login Items settings.');}
+  finally{busy=false;await refresh();if(failure)showMessage(key==='finderEnabled'?'Close any open account files in Finder and try again.':'Could not save this setting. Try again.');}
 }
 background.addEventListener('change',()=>void change('runInBackground',background.checked));
 startup.addEventListener('change',()=>void change('openAtLogin',startup.checked));

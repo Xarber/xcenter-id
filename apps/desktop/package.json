@@ -45,6 +45,7 @@
       "finder-entries.mjs",
       "finder-service.mjs",
       "desktop-preferences.mjs",
+      "desktop-update-control.mjs",
       "desktop-settings-preload.cjs",
       "desktop-settings.html",
       "desktop-settings.js",

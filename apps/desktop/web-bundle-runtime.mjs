@@ -149,9 +149,37 @@ export function createDashboardRuntime({
       });
     },
 
+    // A check while the app is running may stage a signed bundle. It may
+    // never replace the active renderer, confirm a trial or change rollback.
+    checkForUpdate({signal,download=false,expectedDigest=null}={}){
+      return exclusive(async()=>{
+        signal?.throwIfAborted();
+        if(!started||!selected||!transport||!store||trial||
+          lastReason==='local-release-conflict'||lastReason==='cache-maintenance-failed')
+          return {action:'unavailable'};
+        if(download&&!/^[a-f0-9]{64}$/.test(expectedDigest??''))
+          throw new Error('Choose a verified dashboard update first');
+        await verifyBackend(signal);
+        const update=await transport.stageUpdate({
+          store,local:selected,signal,previewOnly:!download,expectedDigest
+        });
+        const state=await store.state();
+        const digest=update.digest??update.candidate?.digest;
+        if(digest&&state.highWater?.digest===digest&&state.active!==digest)
+          return {action:'keep-local',reason:'previously-attempted-release'};
+        if(update.action!=='staged')return update;
+        const reader=await inspectCached(update.candidate,'cached');
+        await verifyBackend(signal);
+        signal?.throwIfAborted();
+        lastDownloaded=reader.digest;
+        return {action:'staged',version:reader.manifest.version,digest:reader.digest};
+      });
+    },
+
     prepareStartup({
       signal,
-      checkUpdates=true
+      checkUpdates=true,
+      expectedDigest=null
     }={}){
       return exclusive(async()=>{
         if(started)
@@ -294,6 +322,7 @@ export function createDashboardRuntime({
           update=await transport.stageUpdate({
             store,
             local:baseline,
+            expectedDigest,
             signal
           });
         }catch{

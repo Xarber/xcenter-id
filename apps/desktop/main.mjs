@@ -4,6 +4,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {readFile,access} from 'node:fs/promises';
 import {join} from 'node:path';
 import {randomUUID} from 'node:crypto';
+import {createDesktopUpdates} from './desktop-update-control.mjs';
 import {readDesktopPreferences,saveDesktopPreferences} from './desktop-preferences.mjs';
 import {sessionName} from './finder-accounts.mjs';
 import {execFile,spawn} from 'node:child_process';
@@ -331,9 +332,9 @@ function updateTray(){
   ]));
 }
 function showDesktopSettings(){
-  if(!mac||quitting)return;
+  if(quitting)return;
   if(settingsWindow&&!settingsWindow.isDestroyed()){settingsWindow.show();settingsWindow.focus();return;}
-  settingsWindow=new BrowserWindow({title:'Desktop settings',width:500,height:470,minWidth:420,minHeight:355,
+  settingsWindow=new BrowserWindow({title:'Desktop settings',width:520,height:mac?730:490,minWidth:420,minHeight:355,
     resizable:true,show:false,parent:window?.isVisible()?window:undefined,
     webPreferences:{session:session.fromPartition('xid-desktop-settings'),sandbox:true,contextIsolation:true,nodeIntegration:false,
       preload:fileURLToPath(new URL('./desktop-settings-preload.cjs',import.meta.url))}});
@@ -349,9 +350,30 @@ function validateSettingsSender(event){
   if(event.sender!==settingsWindow?.webContents||event.senderFrame?.url!==settingsURL)
     throw new Error('Desktop settings are unavailable.');
 }
+const desktopUpdatesEnabled=()=>app.isPackaged&&desktopBundleTrust.enabled===true&&desktopBundleTrust.updatesEnabled===true;
+let settingsWrite=Promise.resolve();
+function writeSettings(operation){
+  const next=settingsWrite.then(operation);
+  settingsWrite=next.catch(()=>{});
+  return next;
+}
+async function setPreferences(patch){
+  const next={...preferences,...patch};
+  await saveDesktopPreferences(preferencesPath,next);
+  preferences=next;
+}
+const updates=createDesktopUpdates({
+  getRuntime:()=>desktopUpdatesEnabled()&&runningDashboard&&!quitting?dashboardRuntime:null,
+  preferences:()=>preferences,
+  requestRestart:digest=>writeSettings(()=>setPreferences({requestedUpdate:digest}))
+});
+function checkOnForeground(){
+  if(!runningDashboard||!desktopUpdatesEnabled()||quitting)return;
+  void updates.check({automatic:true}).catch(()=>{});
+}
 function settingsModel(){
-  const login=app.getLoginItemSettings();
-  return {...preferences,openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus,desktopVersion:app.getVersion()};
+  const login=mac?app.getLoginItemSettings():{};
+  return {...preferences,mac,updatesEnabled:desktopUpdatesEnabled(),updates:updates.snapshot(),openAtLogin:login.openAtLogin,loginStatus:login.status,finderStatus,desktopVersion:app.getVersion()};
 }
 async function desktopSourceRevision(){
   try{
@@ -415,9 +437,24 @@ function configureSettings(){
     }
   );
   ipcMain.handle('xid-desktop-settings:get',event=>{validateSettingsSender(event);return settingsModel();});
-  ipcMain.handle('xid-desktop-settings:set',async(event,input)=>{
+  ipcMain.handle('xid-desktop-settings:check',async(event,digest)=>{
     validateSettingsSender(event);
-    if(!input||typeof input!=='object'||Object.keys(input).some(key=>!['runInBackground','openAtLogin','finderEnabled'].includes(key)||typeof input[key]!=='boolean'))throw new Error('Invalid settings.');
+    return updates.check({digest});
+  });
+  ipcMain.handle('xid-desktop-settings:restart',event=>{
+    validateSettingsSender(event);
+    if(!desktopUpdatesEnabled()||!preferences.requestedUpdate||quitting)return false;
+    app.relaunch();
+    app.quit();
+    return true;
+  });
+  ipcMain.handle('xid-desktop-settings:set',(event,input)=>writeSettings(async()=>{
+    validateSettingsSender(event);
+    const allowed=mac?['runInBackground','openAtLogin','finderEnabled']:[];
+    if(desktopUpdatesEnabled())allowed.push('autoCheck','autoDownload');
+    if(!input||typeof input!=='object'||Object.keys(input).length!==1||
+       Object.keys(input).some(key=>!allowed.includes(key)||typeof input[key]!=='boolean'))throw new Error('Invalid settings.');
+    if('autoCheck' in input||'autoDownload' in input)await setPreferences(input);
     if(typeof input.finderEnabled==='boolean'&&input.finderEnabled!==preferences.finderEnabled){
       const previous=preferences;
       const next={...preferences,finderEnabled:input.finderEnabled};
@@ -447,7 +484,7 @@ function configureSettings(){
     }
     if(typeof input.openAtLogin==='boolean')app.setLoginItemSettings({openAtLogin:input.openAtLogin});
     return settingsModel();
-  });
+  }));
 }
 
 
@@ -511,6 +548,7 @@ function setMenu() {
     ]:[]),
     {label:'Lock Finder folders',enabled:preferences.finderEnabled,click:()=>void finder.lock().catch(showFinderError)},
     {label:'Desktop settings…',click:showDesktopSettings});
+  if(!mac)items.push({type:'separator'},{label:'Desktop Settings…',accelerator:'Control+,',click:showDesktopSettings});
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     ...(mac ? [{label:app.name,submenu:[
       {role:'about'},
@@ -603,9 +641,9 @@ function createWindow(accountSession,{
       if(direction==='left')navigateHistory(target,'forward');
     });
   }
-  contents.setUserAgent(contents.getUserAgent().replace(/ Electron\/[^ ]+/i, '') + ' XCenterIDDesktop/' + app.getVersion()+(mac?' XCenterIDDesktopSettings/1':''));
+  contents.setUserAgent(contents.getUserAgent().replace(/ Electron\/[^ ]+/i, '') + ' XCenterIDDesktop/' + app.getVersion()+' XCenterIDDesktopSettings/1');
   contents.on('will-navigate', event => {
-    if(mac&&event.url==='xcenter-id-desktop://settings'&&desktopNavigation(contents.getURL())){
+    if(event.url==='xcenter-id-desktop://settings'&&desktopNavigation(contents.getURL())){
       event.preventDefault();showDesktopSettings();return;
     }
     if (!desktopNavigation(event.url)) event.preventDefault();
@@ -749,7 +787,10 @@ async function startAccountWindow({hidden=false,resume=''}={}){
   if(await startOfflineAccountWindow(hidden))return;
 
   let unavailable=false;
+  const requestedUpdate=preferences.requestedUpdate;
   const prepared=await prepareDesktopDashboard({
+    requestedUpdate,
+    automaticDownload:preferences.autoCheck&&preferences.autoDownload,
     onCompatibilityUnavailable:()=>{unavailable=true;},
     onRuntime:runtime=>{
       dashboardRuntime=runtime;
@@ -767,6 +808,11 @@ async function startAccountWindow({hidden=false,resume=''}={}){
     )
   });
 
+  if(prepared&&requestedUpdate&&preferences.requestedUpdate===requestedUpdate){
+    await writeSettings(async()=>{
+      if(preferences.requestedUpdate===requestedUpdate)await setPreferences({requestedUpdate:null});
+    }).catch(()=>{});
+  }
   if(quitting){
     if(prepared?.trial)
       await prepared.runtime.rejectTrial(
@@ -853,6 +899,7 @@ async function startAccountWindow({hidden=false,resume=''}={}){
       if(diagnostic.stage==='active'&&
          diagnostic.event==='complete'){
         runningDashboard=startingDashboard;
+        if(!preferences.autoDownload)setImmediate(checkOnForeground);
       }
 
       console.info(
@@ -916,9 +963,10 @@ else {
       finish(permission==='geolocation'&&details.isMainFrame===true&&
         trusted(details.requestingUrl)&&trusted(contents?.getURL()));
     });
+    preferencesPath=join(app.getPath('userData'),'desktop-preferences.json');
+    preferences=await readDesktopPreferences(preferencesPath);
+    configureSettings();
     if(mac){
-      preferencesPath=join(app.getPath('userData'),'desktop-preferences.json');
-      preferences=await readDesktopPreferences(preferencesPath);
       const volumeIconPath=
         process.resourcesPath&&!process.defaultApp
           ?join(process.resourcesPath,'volume-icon.png')
@@ -939,7 +987,6 @@ else {
       trayImage.setTemplateImage(false);
       tray=new Tray(trayImage);
       tray.on('click',()=>updateTray());
-      configureSettings();
       const openFinderPath = async path => {
       // LaunchServices may synchronously query the mounted filesystem. Run it
       // outside Electron's main process so the WebDAV server can answer.
@@ -1037,6 +1084,9 @@ else {
     }
 
     app.on('activate',showWindow);
+    app.on('browser-window-focus',(_event,target)=>{
+      if(target===window)checkOnForeground();
+    });
   });
   app.on('window-all-closed', () => {
     if(!mac&&!recoveringDashboard&&

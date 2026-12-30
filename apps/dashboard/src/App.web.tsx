@@ -1228,7 +1228,7 @@ function AccountWebApp(){
       colors={{ink:'var(--ink)',muted:'var(--muted)',line:'var(--line)',accent:'var(--accent, #4167c4)'}}/>}
     {account.id&&<OfflineVaultSettings key={account.id} owner={account.id}/>}<DavSettings offline={!!offline} key={(account.id??account.profile?.username)+':'+!!offline}/><section className="xc-card xc-pad">
     <div className="xc-list-row xc-first-setting"><span>{accountMessage('shInternetAccounts','Internet Accounts')}</span><a className="xc-button xc-secondary" href="/mail-clients">{accountMessage('shManageInternet','Manage Internet Accounts')}</a></div>
-    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{accountMessage('shDesktopHelp','Finder access, background operation and launch at login.')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
+    {/\bXCenterIDDesktopSettings\/1\b/.test(navigator.userAgent)&&<div className="xc-list-row"><div><strong>{accountMessage('shDesktopSettings','Desktop settings')}</strong><p>{/Macintosh/.test(navigator.userAgent)?accountMessage('shDesktopHelp','Finder access, background operation and launch at login.'):accountMessage('shDesktopUpdates','Dashboard updates')}</p></div><a className="xc-button xc-secondary" href="xcenter-id-desktop://settings">{accountMessage('shOpenDesktop','Open desktop settings')}</a></div>}
     {!isDesktopDashboard&&<div className="xc-list-row">
       <div>
         <strong>{accountMessage('shApp','X-Center ID app')}</strong>

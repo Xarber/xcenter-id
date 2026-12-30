@@ -20,6 +20,8 @@ export async function prepareDesktopDashboard({
   signal,
   onRuntime=()=>{},
   onCompatibilityUnavailable=()=>{},
+  automaticDownload=true,
+  requestedUpdate=null,
   createRuntime=createDashboardRuntime,
   prepareSession=prepareDashboardSession
 }){
@@ -58,7 +60,8 @@ export async function prepareDesktopDashboard({
 
     const result=await runtime.prepareStartup({
       signal,
-      checkUpdates:updatesEnabled
+      checkUpdates:updatesEnabled&&(automaticDownload||Boolean(requestedUpdate)),
+      expectedDigest:requestedUpdate
     });
 
     if(result.trial===true&&result.candidate)
