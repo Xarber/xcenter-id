@@ -101,8 +101,9 @@ async function fixture(t){
     revision,
     certificate,
     privateKey,
+    releaseFeatures:[['storage','Files','Read saved documents offline.']],
     expoClient:{
-      name:'X-Center ID Test'
+      version:'1.0.0',name:'X-Center ID Test'
     }
   };
 
@@ -193,6 +194,9 @@ test('signed manifest and all assets verify',async t=>{
 
   const manifest=JSON.parse(bytes);
 
+  assert.deepEqual(manifest.extra.xcenterRelease,{
+    version:'1.0.0',features:f.options.releaseFeatures,bytes:launch.length+image.length
+  });
   assert.equal(manifest.id,f.published.id);
   assert.equal(manifest.runtimeVersion,runtime);
 

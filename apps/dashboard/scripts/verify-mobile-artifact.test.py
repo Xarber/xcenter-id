@@ -34,6 +34,8 @@ def write_package(file, variant, runtime):
             }))
             archive.writestr(prefix + 'Expo.plist', plistlib.dumps({
                 'EXUpdatesEnabled': True,
+                'EXUpdatesRequestHeaders': EXPO['updates']['requestHeaders'],
+                'EXUpdatesCheckOnLaunch': 'ERROR_RECOVERY_ONLY',
                 'EXUpdatesURL': EXPO['updates']['url'],
                 'EXUpdatesCodeSigningMetadata': EXPO['updates']['codeSigningMetadata'],
                 'EXUpdatesCodeSigningCertificate': CERT.decode(),

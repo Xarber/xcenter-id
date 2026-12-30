@@ -26,6 +26,7 @@ import {parseDesktopLink,isSignInLink,isBrowserAuthorization} from './deep-links
 import ContainerPreferences from './ContainerPreferences';
 import {clearInterruptedPhotoImports} from './native-files';
 import {useDialog} from './dialog-model';
+import {UpdateProvider} from './NativeUpdateControl';
 import NativeUpdateDiagnostics from './NativeUpdateDiagnostics';
 import {
   invalidateShareUploadSession,
@@ -1217,7 +1218,7 @@ function NativeAccount() {
 
 export default function App(){
   useEffect(()=>{clearInterruptedPhotoImports();},[]);
-  return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><NativeAccount/></SafeAreaProvider></GestureHandlerRootView>;
+  return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><UpdateProvider><NativeAccount/></UpdateProvider></SafeAreaProvider></GestureHandlerRootView>;
 }
 
 const styles=StyleSheet.create({

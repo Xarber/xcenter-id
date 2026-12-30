@@ -125,7 +125,8 @@
     "updates": {
       "enabled": true,
       "url": "https://id.xcenter.it/mobile-updates/manifest",
-      "checkAutomatically": "ON_LOAD",
+      "checkAutomatically": "ON_ERROR_RECOVERY",
+      "requestHeaders": {"expo-channel-name": "stable"},
       "fallbackToCacheTimeout": 0,
       "useEmbeddedUpdate": true,
       "codeSigningCertificate": "./certs/mobile-update-certificate.pem",

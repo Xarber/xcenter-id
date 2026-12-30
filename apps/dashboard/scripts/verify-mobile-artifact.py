@@ -124,6 +124,10 @@ with zipfile.ZipFile(artifact) as archive:
         assert expo["EXUpdatesURL"] == \
             config["updates"]["url"]
 
+        if expected.get("requireManagedRuntime") is True:
+            assert expo["EXUpdatesRequestHeaders"] == {"expo-channel-name": "stable"}
+            assert expo["EXUpdatesCheckOnLaunch"] == "ERROR_RECOVERY_ONLY"
+
         metadata = expo["EXUpdatesCodeSigningMetadata"]
 
         if isinstance(metadata, str):

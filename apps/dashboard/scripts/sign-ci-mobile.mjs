@@ -220,6 +220,17 @@ try{
       undefined
     );
 
+    // Put the human-readable notes inside the signed update. The client
+    // must not need a third request to display an update before installing.
+    const [notes]=JSON.parse(await readFile(
+      new URL('../src/release-history.json',import.meta.url),'utf8'
+    ));
+    assert.equal(notes.version,verified.version);
+    const features=notes.features.slice(0,3);
+    if(features.length<3&&notes.fixes.length)
+      features.push(['shield','Fixes & Improvements',notes.fixes[0]]);
+    assert.ok(features.length&&features.every(row=>Array.isArray(row)&&row.length===3&&
+      row.every(v=>typeof v==='string'&&v.trim()&&v.length<=500)));
     const release=await publishMobileUpdate({
       root:publication,
       exportRoot,
@@ -228,6 +239,7 @@ try{
       revision:verified.revision,
       certificate,
       privateKey:privateBytes,
+      releaseFeatures:features,
       expoClient
     });
 

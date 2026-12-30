@@ -365,6 +365,13 @@ def unique_json_object(pairs):
     return result
 
 
+if android.get("requireManagedRuntime") is True:
+    assert android_value("EXPO_UPDATES_CHECK_ON_LAUNCH") == "ERROR_RECOVERY_ONLY"
+    assert json.loads(
+        android_value("UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY"),
+        object_pairs_hook=unique_json_object
+    ) == {"expo-channel-name": "stable"}
+
 signing_metadata = json.loads(
     android_value("CODE_SIGNING_METADATA"),
     object_pairs_hook=unique_json_object

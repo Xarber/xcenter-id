@@ -510,6 +510,7 @@ export async function publishMobileUpdate({
   certificate,
   privateKey,
   expoClient,
+  releaseFeatures,
   rollbackToEmbedded=false,
   createdAt=new Date().toISOString()
 }){
@@ -772,7 +773,10 @@ export async function publishMobileUpdate({
           revision
         },
         extra:{
-          expoClient
+          expoClient,
+          ...(releaseFeatures?{xcenterRelease:{
+            features:releaseFeatures,version:expoClient.version,bytes:total
+          }}:{})
         }
       },platform,runtime);
 
