@@ -13,7 +13,10 @@
   "type": "module",
   "private": true,
   "dependencies": {
+    "@scure/base": "2.5.1",
     "@simplewebauthn/server": "14.1",
+    "age-encryption": "0.4.0",
+    "better-sqlite3-multiple-ciphers": "13.2.0",
     "html-to-text": "^10.0.1",
     "jose": "^6.2.17",
     "mailauth": "8.2.1",

@@ -10178,3 +10178,13 @@ The user asked which of the three areas is finished and requested simulator test
 ## AUTHN-387 · 30 December 2026 · OTA, offline and ADP implementation and release
 
 Finish all three, prioritizing OTA. Test with the available simulators, then build and deploy. The user approved reviewed promotion to main for this batch. The previous restriction on release in AUTHN-386 applied only to its investigation. Keep the hardware, independent review and recoverability gates for production protection, and record any unmet checks explicitly.
+
+## AUTHN-388 · 30 December 2026 · Mandatory server-side storage protection
+
+Basic encryption must always be enabled for every data kind, independently of client or ADP support. The user approved a rehearsed, verified migration of X-Center ID state and backups only with a brief service pause, and enabling filesystem encryption capability on the shared disk. Keep other applications unchanged.
+
+**Clarification before any live change** — application-managed encryption required. No system-based directory encryption. The existing permission to pause only the affected services and verify conversion copies still applies.
+
+**AUTHN-389 · In Progress · 30 December 2026 · Protect service database exports.** The owner could open a service record as readable JSON. Preserve server application access and metadata browsing, restrict dashboard service downloads to authenticated encrypted exports and document recovery with a separate key. Cover native, desktop and web, including query variations and binary downloads. User-owned app records keep their existing behavior. This is part of 388 and does not depend on opt-in ADP.
+
+**AUTHN-387 / 389 · Implementation checkpoint.** Desktop controls in 17fce7b passed 344 focused checks including signed preview, pinned download, trial rejection and rollback. Mobile runtime and foreground checks are in 795ce12 and 95211d1. Service management now uses age downloads with separate per-client recovery identities. Eight API and streaming tests covered metadata, owner/admin separation, personal containers, unchanged backend access, wrong credentials, corruption, truncation and operator recovery. Dashboard type checking passed. Live activation and platform checks are still required.

@@ -1,3 +1,4 @@
+import {sendServiceExport} from './service-export.mjs';
 import {fileUsage} from './app-container-usage.mjs';
 import {reserveRender as defaultReserve,busyRender} from './render-capacity.mjs';
 import {thumbnail} from './library-thumbnail.mjs';
@@ -375,6 +376,11 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
           return !!current&&(current.content_id??current.id)===(row.content_id??row.id)&&
             (!requireVisible||visibleFolderPath(current));
         };
+        if(readOnly&&owner===serviceOwner&&url.searchParams.get('metadata')!=='1'){
+          const {transfer,metadata}=committed(row);
+          return await sendServiceExport({res,headers,key,client,name:metadata.name,size:row.size,
+            chunks:authorizedChunks(transfers.read(transfer),allowed),live:allowed});
+        }
         const contentId=row.content_id??row.id;
         const rendering=dashboard&&['thumbnail','preview','document','vector'].some(key=>url.searchParams.has(key));
         const original=rendering?transfers.byId.get(owner,contentId)?.metadata:null;
@@ -384,7 +390,7 @@ export function openApplicationFiles({db,key,hasDiskRoom,remaining,reserveRender
           const current=transfers.byId.get(owner,contentId);
           return !!current?.committed&&Buffer.compare(current.metadata,original)===0;
         };
-        if(url.searchParams.get('thumbnail')==='1'){
+        if(!readOnly&&url.searchParams.get('thumbnail')==='1'){
           if(!dashboard||!isLibraryKind(parentKind)||['library','photos'].includes(parentKind)||row.size>16*1024*1024)
             return respond(404,hidden);
           const release=await reserveRender(row,res);

@@ -1,3 +1,4 @@
+import {sendServiceExport} from './service-export.mjs';
 import {recordUsage} from './app-container-usage.mjs';
 import {serviceWriteBatch} from './service-write-batch.mjs';
 import {openRecordNames,readRecordPayload,recordContext} from './app-record-names.mjs';
@@ -163,7 +164,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
       ?{owner:principal.owner,scopes:principal.scopes===undefined?null:new Set(principal.scopes)}:null;
   };
   const authenticateFiles=async (req,client)=>(await authenticateFileAccess(req,client))?.owner??null;
-  function browseRecords(res,answer,url,owner,client,collection,id){
+  function browseRecords(res,answer,url,owner,client,collection,id,live){
     if(!collection){
       // Fetch one bound label per collection. Do not select any of the payloads.
       const collections=db.prepare(`SELECT collection,count(*) AS records,sum(bytes) AS bytes,
@@ -181,6 +182,13 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
       const row=names.open(stored);
       const value=decode(row);
       if(url.searchParams.get('metadata')==='1')return answer(200,{id:row.id,revision:row.revision,bytes:row.bytes,sha256:value.sha256});
+      if(owner===serviceOwner){
+        // Only the app service token on /v1 may obtain the original content.
+        const content=Buffer.from(JSON.stringify(value.data));
+        return sendServiceExport({res,headers:responseHeaders,key,client,name:id+'.json',size:content.length,chunks:[content],
+          live:()=>live()&&db.prepare('SELECT revision FROM app_records WHERE client=? AND owner=? AND collection=? AND id=?')
+            .get(client,owner,group,lookup(id))?.revision===row.revision});
+      }
       if(url.searchParams.get('edit')==='1')return answer(200,{revision:row.revision,data:value.data,sha256:value.sha256});
       return res.writeHead(200,{'Content-Type':'application/json','Content-Disposition':'attachment; filename="'+id+'.json"',
         'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}).end(JSON.stringify(value.data,null,url.searchParams.get('finder')==='1'?undefined:2));
@@ -459,7 +467,7 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
           const client=dashboardServiceClient(req,registration);
           if(!client)fail(404,'Service storage unavailable.');
           if(req.method!=='GET')fail(405,'This view is read-only.');
-          return browseRecords(res,answer,url,serviceOwner,client,collection,id);
+          return await browseRecords(res,answer,url,serviceOwner,client,collection,id,()=>dashboardServiceClient(req,registration)===client);
         }
         const container=/^\/account\/file-containers\/([A-Za-z0-9_-]{1,100})(?:\/([A-Za-z0-9_-]{1,80})(?:\/([A-Za-z0-9_-]{1,120}))?)?$/.exec(url.pathname);
         const fileOwner=container&&(()=>{
@@ -539,6 +547,9 @@ export function openApplicationData({path,key,registry,accounts,authenticate,fri
             // Legacy client field is obsolete; account-wide preferences govern browsing.
             return answer(200,{ok:true});
           }
+          if(['rotate-key','revoke-key'].includes(input.action)&&
+             (!owned||dashboardServiceClient(req,management)!==client||!accounts.recentlyConfirmed(req)))
+            fail(403,'Only the verified app owner can manage its service credential.');
           if(input.action==='rotate-key'){
             const secret='xid-db-'+randomBytes(32).toString('base64url');
             db.prepare('UPDATE app_storage SET secret=? WHERE client=?').run(hash(secret),client);

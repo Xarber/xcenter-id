@@ -58,7 +58,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
   const [downloadError, setDownloadError] = useState('');
   const activeCrumb=files?.breadcrumbs?.at(-1);
   const folderKind=activeCrumb?.kind;
-  const anyLibrary=isLibraryKind(folderKind);
+  const anyLibrary=!service&&isLibraryKind(folderKind);
   const specializedLibrary=anyLibrary&&folderKind!=='photos';
 
   const folderIconName=(item:ContainerFolder):React.ComponentProps<typeof Ionicons>['name']=>
@@ -91,7 +91,7 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       text,onPress,style:destructive?'destructive' as const:undefined
     }));
     showDialog(file.name,undefined,[
-      {text:accountMessage('fiDownloadOriginal','Download original'),onPress:()=>void shareDownload(filePath+'/'+file.id,file.name,token)
+      {text:accountMessage('fiDownloadOriginal','Download original'),onPress:()=>void shareDownload(filePath+'/'+file.id,file.name+(service?'.age':''),token)
         .catch(()=>setDownloadError(accountMessage('uiFileDownloadError','Could not download this file.')))},
       ...actions,{text:accountMessage('cancel','Cancel'),style:'cancel'}
     ]);
@@ -132,6 +132,10 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       {!row.finishing&&action(accountMessage('cancel',"Cancel"),()=>transfers.cancel(row.key),'close-outline')}
     </View>)}
     <Text style={{color:colors.muted}}>{service?accountMessage('uiServiceStorage',"Service storage"):accountMessage('uiAppFolder',"App folder")} · {formatBytes(service?app.bytes:app.visibleBytes??app.bytes)}</Text>
+    {service&&<View style={{flexDirection:'row',gap:8,alignItems:'flex-start'}}>
+      <Ionicons accessible={false} name="lock-closed-outline" color={colors.muted} size={17}/>
+      <Text style={{flex:1,color:colors.muted}}>{accountMessage('sealedDownloadHint','Downloads are encrypted. To open a .age file, you need this app’s export key from the server operator.')}</Text>
+    </View>}
     {!collection&&specializedLibrary&&folderKind&&<LibraryViewer kind={folderKind} items={files?.files??[]} token={token}
       mediaPathPrefix={'/account/'+filePath} apiPathPrefix={filePath} request={request} canEdit={false}
       onItemMenu={item=>showLibraryFileMenu(item.id)}
@@ -184,10 +188,10 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       <Text style={{color:colors.muted}}>{formatBytes(item.bytes)}</Text>
     </View>)}
     {folder?.records.map(record=><View key={record.id} style={fileRow}>
-      <View style={{flex:1}}>{action(record.id+'.json',()=>{
+      <View style={{flex:1}}>{action(record.id+(service?'.json.age':'.json'),()=>{
         setDownloadError('');
-        void shareDownload(path+'/'+encodeURIComponent(record.id),record.id+'.json',token).catch(()=>setDownloadError(accountMessage('uiRecordDownloadError','Could not download this record.')));
-      },'document-outline',app.canManage&&!service?[{text:accountMessage('lvEdit','Edit'),onPress:()=>void editor.edit(collection,record.id)}]:undefined)}</View>
+        void shareDownload(path+'/'+encodeURIComponent(record.id),record.id+(service?'.json.age':'.json'),token).catch(()=>setDownloadError(accountMessage('uiRecordDownloadError','Could not download this record.')));
+      },service?'lock-closed-outline':'document-outline',app.canManage&&!service?[{text:accountMessage('lvEdit','Edit'),onPress:()=>void editor.edit(collection,record.id)}]:undefined)}</View>
       <Text style={{color:colors.muted}}>{formatBytes(record.bytes)}</Text>
       {!compact&&app.canManage&&!service&&<Pressable accessibilityRole="button" accessibilityLabel={formatAccountMessage('uiEditName',{name:record.id})} onPress={()=>void editor.edit(collection,record.id)} style={{padding:12}} disabled={busy}>
         <Ionicons name="pencil-outline" size={19} color={colors.accent}/>
@@ -198,10 +202,10 @@ export default function AppFileContainer({ app, token, colors, back, service, in
       const actions=fileActions(file);
       const menu=actions.map(([text,,onPress,destructive])=>({text,onPress,style:destructive?'destructive' as const:undefined}));
       return <View style={fileRow} key={file.id}>
-        <View style={{flex:1}}>{action(file.name,()=>{
+        <View style={{flex:1}}>{action(file.name+(service?'.age':''),()=>{
           setDownloadError('');
-          void shareDownload(filePath+'/'+file.id,file.name,token).catch(()=>setDownloadError(accountMessage('uiFileDownloadError','Could not download this file.')));
-        },'document-outline',edits.busy?undefined:menu)}</View>
+          void shareDownload(filePath+'/'+file.id,file.name+(service?'.age':''),token).catch(()=>setDownloadError(accountMessage('uiFileDownloadError','Could not download this file.')));
+        },service?'lock-closed-outline':'document-outline',edits.busy?undefined:menu)}</View>
         <Text style={{color:colors.muted}}>{formatBytes(file.size)}</Text>
         {!compact&&actions.map(([label,icon,press,destructive])=><Pressable key={label} accessibilityRole="button" accessibilityLabel={label+' '+file.name}
           disabled={edits.busy} onPress={press} style={{minWidth:44,minHeight:44,alignItems:'center',justifyContent:'center'}}>

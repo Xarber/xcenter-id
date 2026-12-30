@@ -1,3 +1,5 @@
+import {Decrypter} from 'age-encryption';
+import {exportIdentity} from './sealed-stream.mjs';
 import {createHash,randomBytes} from 'node:crypto';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -86,6 +88,8 @@ test('verified app databases isolate users and services, encrypt records and gat
   const defaults='/account/admin/service-storage-defaults',app='/account/app-storage/'+registrations[0].id;
   const admin={cookie:'admin',origin:'https://id.example.test'};
   const mb=1024**2;
+  for(const action of ['rotate-key','revoke-key'])
+    assert.equal((await request(app,{...admin,method:'POST',body:{action}})).status,403);
   const capacity=async path=>(await (await request(path,admin)).json()).capacity;
   assert.equal((await request(app,{...admin,method:'POST',body:{action:'capacity',capacity:10*mb}})).status,200);
   assert.equal((await request(defaults,{...admin,method:'POST',body:{capacity:20*mb,scope:'new'}})).status,200);
@@ -131,6 +135,27 @@ test('verified app databases isolate users and services, encrypt records and gat
   assert.equal((await container('/posts?finder=1',{cookie:'user'})).status,404);
   const servicePath='/account/app-storage/'+registrations[0].id+'/browse/posts';
   const serviceListing=await request(servicePath,{cookie:'session'});
+  const decrypt=new Decrypter(),foreign=new Decrypter();
+  decrypt.addIdentity(await exportIdentity(Buffer.alloc(32,7),'service','a'));
+  foreign.addIdentity(await exportIdentity(Buffer.alloc(32,7),'service','b'));
+  let previous=null;
+  for(const flag of ['','?edit=1','?finder=1']){
+    const download=await request(servicePath+'/service'+flag,{cookie:'session'});
+    assert.equal(download.status,200);
+    assert.match(download.headers.get('content-disposition'),/service[.]json[.]age$/);
+    assert.equal(download.headers.get('cache-control'),'no-store');
+    const ciphertext=Buffer.from(await download.arrayBuffer());
+    assert.equal(ciphertext.length,Number(download.headers.get('content-length')));
+    assert.equal(ciphertext.includes('backend only'),false);
+    assert.notDeepEqual(ciphertext,previous);previous=ciphertext;
+    assert.equal(JSON.parse(await decrypt.decrypt(ciphertext,'text')),'backend only');
+    await assert.rejects(foreign.decrypt(ciphertext));
+    await assert.rejects(decrypt.decrypt(ciphertext.subarray(0,-1)));
+  }
+  assert.equal((await request(servicePath+'/service',{cookie:'user'})).status,404);
+  assert.equal((await request(servicePath+'/service',{cookie:'admin'})).status,404);
+  const meta=await (await request(servicePath+'/service?metadata=1&edit=1',{cookie:'session'})).json();
+  assert.equal(meta.id,'service');assert.equal(meta.data,undefined);
   assert.equal(serviceListing.status,200);
   assert.deepEqual((await serviceListing.json()).records.map(({id,sha256})=>({id,sha256})),[
     {id:'service',sha256:createHash('sha256').update(JSON.stringify('backend only')).digest('hex')},
@@ -492,7 +517,14 @@ test('container files are quota-bound, app-scoped, and browsed only with the per
   assert.equal((await call(files+'/'+service,{token:user})).status,404);
   assert.equal((await call(files+'/'+id,{token:key})).status,404);
   assert.equal((await call(portal+'/files/'+service,{cookie:'player'})).status,404);
-  assert.equal(await (await call(portal+'/files/'+service,{cookie:'developer'})).text(),'s');
+  const openExport=new Decrypter();
+  openExport.addIdentity(await exportIdentity(Buffer.alloc(32,9),'service','backup'));
+  for(const query of ['','?media=1','?preview=full','?document=1']){
+    const download=await call(portal+'/files/'+service+query,{cookie:'developer'});
+    assert.match(download.headers.get('content-disposition'),/service[.]zip[.]age$/);
+    assert.equal(await openExport.decrypt(new Uint8Array(await download.arrayBuffer()),'text'),'s');
+  }
+  assert.equal(await (await call(files+'/'+service,{token:key})).text(),'s');
   assert.equal((await (await call(files+'/'+service+'?metadata=1',{token:key})).json()).sha256,digest('s'));
   assert.equal((await list(portal+'/files',{cookie:'developer'}))[0].sha256,digest('s'));
   assert.equal((await (await call(portal,{cookie:'developer'})).json()).used,1);
