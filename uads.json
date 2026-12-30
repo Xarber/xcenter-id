@@ -78,7 +78,15 @@
     "macOSFinderDeveloperRecords": "implemented",
     "macOSNativeFileProvider": "planned",
     "desktopBackgroundPreferences": "implemented",
-    "webSkeletonNavigation": "implemented"
+    "webSkeletonNavigation": "implemented",
+    "signedDesktopDashboardUpdates": "implemented",
+    "signedMobileUpdates": "implemented",
+    "nativeQrSignIn": "implemented",
+    "offlineAccountContinuity": "implemented",
+    "mandatoryApplicationStorageEncryption": "implemented",
+    "encryptedServiceDownloads": "implemented",
+    "isolatedProtectedFileCopies": "implemented",
+    "productionAdpEnrollment": "planned"
   },
   "distribution": {
     "githubReleases": "pending authorization and verification"
@@ -115,7 +123,8 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/DASHBOARD.md"
+        "docs/DASHBOARD.md",
+        "docs/reports/production-76-2026-12-30.md"
       ]
     },
     {
@@ -131,7 +140,8 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/DASHBOARD.md"
+        "docs/DASHBOARD.md",
+        "docs/reports/continuity-2026-12-30.md"
       ]
     },
     {
@@ -171,7 +181,8 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/DASHBOARD.md"
+        "docs/DASHBOARD.md",
+        "docs/reports/continuity-2026-12-30.md"
       ]
     },
     {
@@ -179,7 +190,9 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/AUTHNJS_REDEVELOPMENT_PLAN.md"
+        "docs/AUTHNJS_REDEVELOPMENT_PLAN.md",
+        "docs/reports/required-encryption-2026-12-30.md",
+        "docs/ADVANCED_DATA_PROTECTION.md"
       ]
     },
     {
@@ -187,7 +200,8 @@
       "applicability": "required",
       "state": "pending",
       "references": [
-        "docs/AUTHNJS_REDEVELOPMENT_PLAN.md"
+        "docs/AUTHNJS_REDEVELOPMENT_PLAN.md",
+        "docs/reports/continuity-2026-12-30.md"
       ]
     },
     {
@@ -200,7 +214,8 @@
         "docs/reports/traffic-2026-12-28.md",
         "docs/reports/installed-2026-12-28.md",
         "docs/reports/local-ai-2026-12-28.md",
-        "config/performance-budgets.json"
+        "config/performance-budgets.json",
+        "docs/reports/continuity-2026-12-30.md"
       ]
     },
     {
@@ -208,7 +223,8 @@
       "applicability": "conditional",
       "state": "pending",
       "references": [
-        "docs/ACTIVE_TASKS.md"
+        "docs/ACTIVE_TASKS.md",
+        "docs/reports/production-76-2026-12-30.md"
       ]
     },
     {
@@ -216,7 +232,8 @@
       "applicability": "conditional",
       "state": "pending",
       "references": [
-        "docs/ACTIVE_TASKS.md"
+        "docs/ACTIVE_TASKS.md",
+        "docs/reports/production-76-2026-12-30.md"
       ]
     },
     {
@@ -227,7 +244,9 @@
         "docs/operations/MONITORING.md",
         "docs/operations/INCIDENTS.md",
         "docs/operations/DISASTER_RECOVERY.md",
-        "docs/reports/queue-2026-12-25.md"
+        "docs/reports/queue-2026-12-25.md",
+        "docs/reports/required-encryption-2026-12-30.md",
+        "docs/reports/production-76-2026-12-30.md"
       ]
     }
   ],
