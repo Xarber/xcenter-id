@@ -2,7 +2,7 @@
 import {useState,type ReactNode} from 'react';
 import {BadgeCheck,ExternalLink,LetterText,ShieldCheck,UserRound} from 'lucide-react';
 import {accountMessage,formatAccountMessage} from './account-locale';
-import {mailBlocks,mailLink,mailPerson,plainMail,type MailBlock,type MailRun} from './mail-reader';
+import {mailContent,mailLink,mailPerson,plainMail,type MailBlock,type MailRun} from './mail-reader';
 import type {MailDetail} from './mail-message';
 
 export function MailPortrait({person}:{person:ReturnType<typeof mailPerson>}){
@@ -22,11 +22,11 @@ function Run({run}:{run:MailRun}){
   return target?<a href={target.url} rel="noreferrer noopener" target="_blank">{text}{!target.local&&<small> ({target.host})</small>}</a>:text;
 }
 
-function Block({block,footer}:{block:MailBlock;footer:boolean}){
+function Block({block,footer,notice=false}:{block:MailBlock;footer:boolean;notice?:boolean}){
   const first=block.runs[0];
   const target=block.kind==='action'&&block.runs.length===1&&mailLink(first.href);
   if(target)return <div className="xc-mail-link-row">
-    <a className="xc-button xc-primary" href={target.url} target="_blank" rel="noreferrer noopener">{first.text}<ExternalLink size={16}/></a>
+    <a className="xc-button xc-primary" href={target.url} target="_blank" rel="noreferrer noopener">{first.text}{(!notice||!target.local)&&<ExternalLink size={16}/>}</a>
     {!target.local&&<small>{target.host}</small>}
   </div>;
   const content=block.runs.map((r,i)=><Run key={i} run={r}/>);
@@ -42,7 +42,7 @@ function Block({block,footer}:{block:MailBlock;footer:boolean}){
 
 export function MailReader({message,children}:{message:MailDetail;children:ReactNode}){
   const person=mailPerson(message);
-  const blocks=mailBlocks(message,person.service);
+  const {blocks,notice}=mailContent(message,person.service);
   const [plain,setPlain]=useState(false);
   const label=plain?accountMessage('mailShowFormatted','Show formatted message'):accountMessage('mailShowText','Show plain text');
   return <>
@@ -63,8 +63,14 @@ export function MailReader({message,children}:{message:MailDetail;children:React
       </div>
     </header>
     {children}
-    {blocks.length>0&&!plain?<section className="xc-mail-document" dir="auto">
-      {blocks.map((block,i)=><Block key={i} block={block} footer={person.service&&block.runs[0]?.text==='X-Center ID · Account services'}/>)}
+    {blocks.length>0&&!plain?<section className={'xc-mail-document'+(notice?' xc-mail-notice':'')} dir="auto">
+      {notice?<><div className="xc-mail-notice-card">
+        <strong>{notice.brand}</strong>
+        <h4>{notice.title}</h4>
+        {blocks.map((block,i)=><Block key={i} block={block} notice footer={false}/>)}
+      </div>
+      <p className="xc-mail-footnote">{notice.footer}</p></>:
+        blocks.map((block,i)=><Block key={i} block={block} footer={person.service&&block.runs[0]?.text==='X-Center ID · Account services'}/>)}
     </section>:<div dir="auto" className="xc-mail-body">{plainMail(message,person.service)||accountMessage('uiMessageNoBody','This message has no text body.')}</div>}
     {blocks.length>0&&<button type="button" className="xc-mail-format" onClick={()=>setPlain(!plain)}><LetterText size={16}/>{label}</button>}
   </>;

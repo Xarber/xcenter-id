@@ -287,8 +287,10 @@ async function exercise(){
     if(url==='/account/inbox/'+noticeId+'/view')return Response.json({from:noticeFrom,subject:'New app linked',
       sender:{name:'X-Center ID Security',service:'security'},badges:{verified:true,admin:false},attachments:[],
       text:'Review linked apps',formattedBody:{version:1,blocks:[
+        {kind:'paragraph',runs:[{text:'X-Center ID',bold:true}]},
         {kind:'heading',runs:[{text:'New app linked'}]},
         {kind:'action',runs:[{text:'Review linked apps',href:'https://'+identityDomain+'/apps'}]},
+        {kind:'paragraph',runs:[{text:'X-Center ID · Account services'}]},
       ]}});
     if(url==='/account/contacts')return Response.json({owner,items:Array.from({length:1100},(_,i)=>({
       id:i+'.vcf',title:'Contact '+i,notes:'A'.repeat(1040),
@@ -406,16 +408,16 @@ async function coldStart(){
   const session=await api('me');
   const messages=await api('inbox?folder=Travel+%26+family&filter=unread&q=Local');
   if(messages.total!==1||messages.messages[0].subject!=='A message')throw Error('Saved custom mailbox search missing');
-  const {mailPerson,mailBlocks,mailLink,plainMail}=await import('/assets/mail-reader.ts');
+  const {mailPerson,mailContent,mailLink,plainMail}=await import('/assets/mail-reader.ts');
   const legacy=await api('inbox/'+messages.messages[0].id+'/view');
   const oldPerson=mailPerson(legacy);
   if(oldPerson.admin!==false||!oldPerson.verified||!oldPerson.service||oldPerson.name!=='X-Center ID Security'||
-    mailBlocks(legacy,true).length||plainMail(legacy,true)!=='Sent before the update.')throw Error('Older message display changed');
+    mailContent(legacy,true).blocks.length||plainMail(legacy,true)!=='Sent before the update.')throw Error('Older message display changed');
   const [notice]=(await api('inbox?folder=*&q=synthetic')).messages;
   if(!notice||notice.badges?.verified!==true||notice.badges?.admin!==false)throw Error('Saved sender badges missing');
   const opened=await api('inbox/'+notice.id+'/view');
-  const blocks=mailBlocks(opened,mailPerson(opened).service);
-  if(blocks.length!==1||blocks[0].kind!=='action'||!mailLink(blocks[0].runs[0].href)?.local)
+  const {blocks,notice:card}=mailContent(opened,mailPerson(opened).service);
+  if(card?.title!=='New app linked'||blocks.length!==1||blocks[0].kind!=='action'||!mailLink(blocks[0].runs[0].href)?.local)
     throw Error('Saved formatted message missing');
   const reply=(await api('support')).requests[0];
   if(reply.reply!=='Thanks'||'text' in reply)throw Error('Unsafe or missing support history');
@@ -448,7 +450,7 @@ for(const name of allowed){
     await writeFile(join(shell,'assets',name),js.replaceAll('@noble/hashes/sha2.js','./sha2.js'));
   }
 }
-const fixture='<html><head></head><body><script type="module">'+binaryExercise+';const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
+const fixture='<html><head><meta charset="utf-8"></head><body><script type="module">'+binaryExercise+';const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
 await writeFile(join(shell,'index.html'),fixture);
 execFileSync(process.execPath,[fileURLToPath(new URL('prepare-web.mjs',import.meta.url)),shell]);
 // prepare-web injects the shell ID before hashing the public home page. Serve

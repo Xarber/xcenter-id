@@ -4,9 +4,9 @@ import {Image,Platform,Pressable,StyleSheet,Text,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {openBrowserAsync} from 'expo-web-browser';
 import {accountMessage,formatAccountMessage} from './account-locale';
-import {mailBlocks,mailLink,mailPerson,plainMail,type MailBlock} from './mail-reader';
+import {mailContent,mailLink,mailPerson,plainMail,type MailBlock} from './mail-reader';
 import type {MailDetail} from './mail-message';
-import type {DashboardTheme} from './native-surfaces';
+import {dashboardThemes,type DashboardTheme} from './native-surfaces';
 
 type Theme=DashboardTheme;
 type Person=ReturnType<typeof mailPerson>;
@@ -30,15 +30,15 @@ export function SenderLine({person,colors,single=false}:{person:Person;colors:Th
   </View>;
 }
 
-function RichBlock({block,colors,open,footer}:{block:MailBlock;colors:Theme;open:(url:string)=>void;footer:boolean}){
+function RichBlock({block,colors,open,footer,notice=false}:{block:MailBlock;colors:Theme;open:(url:string)=>void;footer:boolean;notice?:boolean}){
   const {kind,runs}=block;
   if(kind==='rule')return <View style={{borderTopWidth:StyleSheet.hairlineWidth,borderColor:colors.line}}/>;
   const target=kind==='action'&&runs.length===1&&mailLink(runs[0].href);
-  if(target)return <View style={{gap:4,alignItems:'flex-start'}}>
+  if(target)return <View style={{gap:4,alignItems:'flex-start',marginTop:notice?6:0}}>
     <Pressable onPress={()=>open(target.url)} accessibilityRole="link" accessibilityLabel={runs[0].text+' · '+target.host}
-      style={({pressed})=>[styles.link,{backgroundColor:colors.accent,opacity:pressed?.72:1}]}>
-      <Text style={{flexShrink:1,fontWeight:'700',color:colors.panel,fontSize:15}}>{runs[0].text}</Text>
-      <Ionicons name="open-outline" size={16} accessible={false} color={colors.panel}/>
+      style={({pressed})=>[styles.link,{backgroundColor:colors.accent,opacity:pressed?.72:1},notice&&styles.noticeLink]}>
+      <Text style={{flexShrink:1,fontWeight:'700',color:notice?'#fff':colors.panel,fontSize:notice?16:15}}>{runs[0].text}</Text>
+      {(!notice||!target.local)&&<Ionicons name="open-outline" size={16} accessible={false} color={notice?'#fff':colors.panel}/>}
     </Pressable>
     {!target.local&&<Text style={{color:colors.muted,fontSize:13}}>{target.host}</Text>}
   </View>;
@@ -64,7 +64,9 @@ export default function NativeMailReader({message,colors,children}:{message:Mail
   const [plain,setPlain]=useState(false);
   const [failed,fail]=useState(false);
   const person=mailPerson(message);
-  const blocks=mailBlocks(message,person.service);
+  const {blocks,notice}=mailContent(message,person.service);
+  const isDark=colors.panel===dashboardThemes.dark.panel;
+  const palette=isDark?darkNotice:lightNotice;
   const mute={color:colors.muted,fontSize:14};
   function open(url:string){
     fail(false);
@@ -84,11 +86,18 @@ export default function NativeMailReader({message,colors,children}:{message:Mail
       </View>
     </View>
     {children}
-    <View style={{gap:15}}>
+    {!plain&&notice?<View style={[styles.notice,{backgroundColor:palette.canvas}]}>
+      <View style={[styles.noticeCard,{backgroundColor:palette.card,borderColor:palette.border}]}>
+        <Text selectable style={[styles.noticeBrand,{color:palette.brand}]}>{notice.brand}</Text>
+        <Text selectable accessibilityRole="header" style={[styles.noticeTitle,{color:palette.title}]}>{notice.title}</Text>
+        {blocks.map((block,i)=><RichBlock key={i} block={block} colors={{...colors,ink:palette.body}} open={open} footer={false} notice/>)}
+      </View>
+      <Text selectable style={[styles.small,{color:palette.footer,textAlign:'center'}]}>{notice.footer}</Text>
+    </View>:<View style={{gap:15}}>
       {!plain&&blocks.length>0?blocks.map((block,i)=><RichBlock key={i} block={block} colors={colors} open={open}
         footer={person.service&&block.runs[0]?.text==='X-Center ID · Account services'}/>):
         <Text selectable style={[styles.copy,{color:colors.ink}]}>{plainMail(message,person.service)||accountMessage('uiMessageNoBody','This message has no text body.')}</Text>}
-    </View>
+    </View>}
     {failed&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{accountMessage('mailLinkFailed','Could not open this link.')}</Text>}
     {blocks.length>0&&<Pressable accessibilityRole="button" onPress={()=>setPlain(!plain)}
       style={({pressed})=>[styles.inline,{minHeight:44,opacity:pressed?.68:1}]}>
@@ -98,7 +107,14 @@ export default function NativeMailReader({message,colors,children}:{message:Mail
   </>;
 }
 
+const lightNotice={canvas:'#f4f7fc',card:'#fff',border:'#dbe3ef',brand:'#214fbe',title:'#17223a',body:'#384869',footer:'#526078'};
+const darkNotice={canvas:'#202326',card:'#1e1e1f',border:'#bcc4d4',brand:'#a5baff',title:'#dce4f9',body:'#bdcae5',footer:'#b0bdd5'};
 const styles=StyleSheet.create({
+  notice:{alignItems:'center',gap:15,paddingVertical:21,paddingHorizontal:10,marginHorizontal:-12,borderRadius:12},
+  noticeCard:{alignSelf:'center',width:'100%',maxWidth:520,gap:16,borderWidth:1,borderRadius:16,paddingVertical:22,paddingHorizontal:20},
+  noticeBrand:{fontSize:15,lineHeight:19,fontWeight:'700',marginBottom:-4},
+  noticeTitle:{fontSize:24,lineHeight:29,fontWeight:'800',letterSpacing:-.35},
+  noticeLink:{backgroundColor:'#214fbe',borderRadius:10,paddingHorizontal:18,maxWidth:'100%'},
   inline:{flexDirection:'row',alignItems:'center',gap:5,flexShrink:1,minWidth:0},
   circle:{alignItems:'center',justifyContent:'center',overflow:'hidden'},
   subject:{fontSize:24,lineHeight:30,fontWeight:'700',letterSpacing:-.35},

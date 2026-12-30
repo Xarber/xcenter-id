@@ -20,7 +20,10 @@ test('the real linked-app notice has an authenticated sender and a safe button w
   assert.deepEqual(result.badges,{verified:true,admin:false});
   assert.equal(result.formattedBody.version,1);
   const blocks=result.formattedBody.blocks;
-  assert.ok(blocks.find(b=>b.kind==='heading'&&b.runs[0].text===parsed.subject));
+  assert.deepEqual(blocks.map(b=>b.kind),['paragraph','heading','paragraph','paragraph','action','paragraph']);
+  assert.equal(blocks[0].runs[0].text,'X-Center ID');
+  assert.equal(blocks[1].runs[0].text,parsed.subject);
+  assert.equal(blocks.at(-1).runs[0].text,'X-Center ID · Account services');
   assert.equal(blocks.find(b=>b.kind==='action').runs[0].href,url);
   assert.match(JSON.stringify(blocks),/Sample & Co\. was linked/);
   assert.ok(parsed.text.includes(url));

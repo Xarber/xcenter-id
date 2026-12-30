@@ -158,6 +158,8 @@ See [Account Overview trust boundaries](SIGN_IN_GROUPS.md#issuer-protocol-for-ac
 
 ### Untrusted email content
 
+The X-Center notification card uses local styling. A copied heading, brand or footer cannot grant a sender a badge or select the template. The reader also checks for a trusted service sender and the expected non-linked labels. Inside the card, actions still pass the ordinary link checks, including visible off-site destinations. Showing a notification never opens a link.
+
 A message body and every display name are sender input. A user opening mail should neither authorize an action nor reveal activity to a tracking server. After MIME parsing, the inbox route checks that the account is still current and that the message still exists before sending headers, content, attachment details or attachment bytes. Older listing requests drop messages removed during preview generation. Only delivery-time trust metadata can set a badge. A service portrait additionally requires the corresponding address. A personal picture lookup is limited to a trusted primary address and an explicitly public profile photo. Alias owners are never resolved for the reader.
 
 The [reader](MAIL.md#reading-a-message) emits a constrained text document with no sender-defined elements or event handlers. Both renderers use ordinary text nodes and check links before opening them. External destinations have a visible host. Browser links open without a referrer or access to the original page. Bare labels and external link destinations may still be misleading. A sender badge does not attest to a linked site. No image, font or tracking request is made on behalf of a message.

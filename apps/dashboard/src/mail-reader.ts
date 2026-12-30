@@ -37,19 +37,38 @@ export function mailLink(raw:unknown) {
   }catch{/* Unsupported destinations remain visible as text. */}
 }
 
-export function mailBlocks(item:Pick<MailMessage,'formattedBody'|'subject'>,service:boolean){
+function validatedBlocks(item:Pick<MailMessage,'formattedBody'>):MailBlock[]{
   const doc=item.formattedBody;
   if(doc?.version!==1||!Array.isArray(doc.blocks)||doc.blocks.length>450)return [];
   let runs=0;
   if(!doc.blocks.every(b=>b&&Array.isArray(b.runs)&&(runs+=b.runs.length)<=1600&&
     (b.kind==='rule'||b.runs.length>0)&&b.runs.every((run:MailRun)=>typeof run?.text==='string')))return [];
-  if(!service)return doc.blocks;
-  const blocks=doc.blocks.slice();
+  return doc.blocks;
+}
+
+type MailContent={blocks:MailBlock[];notice?:{brand:string;title:string;footer:string}};
+
+// Match the complete account-mail.mjs envelope only after checking sender provenance.
+// The template supplies text, never style declarations, images or markup.
+export function mailContent(item:Pick<MailMessage,'formattedBody'|'subject'>,service:boolean):MailContent{
+  const source=validatedBlocks(item);
+  if(!service||!source.length)return {blocks:source};
+  const label=(block:MailBlock,kind:MailBlock['kind'])=>
+    block.kind===kind&&block.runs.length===1&&!block.runs[0].href?block.runs[0].text.trim():'';
+  if(source.length>=4){
+    const brand=label(source[0],'paragraph');
+    const title=label(source[1],'heading');
+    const footer=label(source[source.length-1],'paragraph');
+    if(brand==='X-Center ID'&&title&&title===item.subject.trim()&&footer==='X-Center ID · Account services'){
+      return {blocks:source.slice(2,-1),notice:{brand,title,footer}};
+    }
+  }
+  // Older cached notices may only have a heading and a link.
+  const blocks=source.slice();
   const content=()=>blocks[0]?.runs.map(r=>r.text).join('').trim();
-  // The trusted sender card already identifies X-Center and displays the subject.
-  if(content()==='X-Center ID'&&blocks[1]?.kind==='heading')blocks.shift();
-  if(blocks[0]?.kind==='heading'&&content()===item.subject.trim())blocks.shift();
-  return blocks;
+  if(label(blocks[0],'paragraph')==='X-Center ID'&&blocks[1]?.kind==='heading')blocks.shift();
+  if(blocks[0]?.kind==='heading'&&content()===item.subject.trim()&&!blocks[0].runs.some(r=>r.href))blocks.shift();
+  return {blocks};
 }
 
 export function plainMail(item:Pick<MailMessage,'text'|'subject'>,service:boolean) {
