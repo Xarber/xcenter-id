@@ -5,7 +5,7 @@
 
 [Shared sign-in](SIGN_IN_GROUPS.md) explains group setup, the Account Overview suggestion, first consent, in-place return and turning off suggestions.
 
-[Mobile sign-in and offline replay](reports/continuity-2026-12-30.md) · [Offline access, OTA and protection on simulators](reports/simulator-75-2026-12-30.md) · [1.18.0 deployment and build checks](reports/preview-75-2026-12-29.md) · [Current queue evidence](reports/queue-2026-12-29.md) · [1.17.0 deployment](reports/preview-74-2026-12-28.md) · [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)
+[Production 1.19.0 and installed OTA recovery](reports/production-76-2026-12-30.md) · [Mobile sign-in and offline replay](reports/continuity-2026-12-30.md) · [Offline access, OTA and protection on simulators](reports/simulator-75-2026-12-30.md) · [1.18.0 deployment and build checks](reports/preview-75-2026-12-29.md) · [Current queue evidence](reports/queue-2026-12-29.md) · [1.17.0 deployment](reports/preview-74-2026-12-28.md) · [1.16.0 deployment and client evidence](reports/preview-73-2026-12-28.md) · [Capacity measurements](reports/traffic-2026-12-28.md) · [On-device release summaries](reports/local-ai-2026-12-28.md)
 
 [Tracked items](TRACKED_ITEMS.md) covers the shared map, photo pins, item removal, permissions, history, sharing and alerts.
 
@@ -35,7 +35,7 @@ X-Center ID is a passkey-first identity and consent service with an Expo account
 - [Friends and file sharing](FRIENDS.md) covers invitations, grants and revocation.
 - [Support and moderation](SUPPORT.md) covers administrator actions, feedback and external intake.
 - [Calendar, Reminders and Contacts](DAV.md) covers [checkable tasks in the day view](DAV.md#reminders-in-calendar), contact cards, photos, custom labels, event reminders, DAV configuration, per-collection app access and friend links. See the [1.12.0 browser checks and screenshots](reports/testing-2026-12-23.md).
-- [Mail delivery](MAIL.md) records SMTP, verification and address reservations.
+- [Mail delivery and reading](MAIL.md) covers SMTP, address verification, inbox controls and formatted mail. [Reader checks](reports/mail-reader-2026-12-30.md) cover rendering and offline access.
 - [Storage defaults](STORAGE_DEFAULTS.md) explains inherited quotas, manual overrides and administrator endpoints.
 
 - [Branding](BRANDING.md) describes the original identity-card icon.

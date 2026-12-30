@@ -1,5 +1,5 @@
 import {identityOrigin} from './service-domains.ts';
-import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,mailboxCache,messageCacheQueue,changedPortrait,retiredMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -33,7 +33,7 @@ export class AccountRequestError extends Error {
   constructor(readonly status:number,message:string,readonly body?:any) { super(message); }
 }
 
-const messages=messageCacheQueue();
+const messages=mailboxCache();
 const portraits=messageCacheQueue();
 const directory=directoryCache();
 export function previewNativeDashboardRead(token:string,path:string,paint:(data:unknown)=>void){
@@ -49,7 +49,7 @@ export function previewNativeDashboardRead(token:string,path:string,paint:(data:
 }
 
 export async function nativeRequest(path:string, token?:string, data?:object, method=data?'POST':'GET',signal?:AbortSignal,onlineOnly=false) {
-  const revision=messages.revision(),portraitRevision=portraits.revision();
+  const mailSave=messages.beginRead(path),portraitRevision=portraits.revision();
   const directorySave=directory(path,method);
   const cacheRead=cacheDashboardResponse(path,method);
   const scoped=accountCache?.token===token?accountCache:undefined;
@@ -91,16 +91,16 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     throw new TypeError(failure instanceof Error?failure.message:requiresConnection());
   });
   const result=await response.json().catch(()=>null);
-  const removed=deletedMessageViews(path,method,data,response.status);
-  if(removed.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted)&&scoped&&token)
-    await messages.remove(()=>import('./native-offline-music').then(async cache=>{
-      await Promise.all([cache.forgetNativeMessages(scoped.owner,token,removed),
-        cache.updateNativeMailbox(scoped.owner,token,index=>forgetMailRows(index,removed))]);
-    }));
+  const removed=scoped&&retiredMessageViews(path,method,data,response.status,result,scoped.owner);
+  if(removed?.length&&scoped&&token)
+    await messages.remove(
+      ()=>import('./native-offline-music').then(cache=>cache.forgetNativeMessages(scoped.owner,token,removed)),
+      ()=>import('./native-offline-music').then(cache=>cache.updateNativeMailbox(scoped.owner,token,index=>forgetMailRows(index,removed)))
+    );
   if(!response.ok)throw new AccountRequestError(response.status,result?.error??'X-Center ID could not complete this request.',result);
   if(method==='PATCH'&&scoped&&token&&result?.updated&&scoped===accountCache){
     const patch=mailChange(path,data,result.updated);
-    if(patch)await messages.remove(()=>import('./native-offline-music').then(cache=>cache.updateNativeMailbox(scoped.owner,token,patch)));
+    if(patch)await messages.change(()=>import('./native-offline-music').then(cache=>cache.updateNativeMailbox(scoped.owner,token,patch)));
   }
   if(directorySave&&result?.owner&&scoped&&result.owner!==scoped.owner)throw new AccountRequestError(403,'Sign in again.');
   const photos=changedPortrait(path,method,data);
@@ -119,7 +119,7 @@ export async function nativeRequest(path:string, token?:string, data?:object, me
     };
     if(directorySave&&value)await directorySave(save);
     else if(value&&path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
-    else if(value&&(path.endsWith('/view')||path.startsWith('inbox?')))void messages.save(revision,save);
+    else if(value&&mailSave)void mailSave(save);
     else if(value)void save().catch(()=>{});
   }
   return result;

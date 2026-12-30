@@ -115,6 +115,36 @@ export function deletedMessageViews(path:string,method:string,payload:unknown,st
     .map(id=>'inbox/'+id+'/view').filter(canCacheDashboardRead))];
 }
 
+// Draft edits create a different message ID. A refreshed folder list can
+// hide the earlier one without deleting the encrypted body at its old URL.
+// Capture the owner before the request, then retire only confirmed changes.
+export function changesStoredMail(path:string,method:string){
+  if(method==='POST')return path==='inbox/drafts'||path==='inbox/draft-sync'||path==='mail/send';
+  return (method==='DELETE'||method==='PATCH')&&(path==='inbox'||path.startsWith('inbox/'));
+}
+
+export function retiredMessageViews(path:string,method:string,payload:object|undefined,status:number,receipt:unknown,owner:string){
+  if(method==='GET')return deletedMessageViews(path,method,payload,status);
+  if(!changesStoredMail(path,method)||status<200||status>=300||!receipt||typeof receipt!=='object')return [];
+  const saved=receipt as Record<string,unknown>;
+  if(method==='DELETE'){
+    if(path==='inbox')return saved.deleted?deletedMessageViews(path,method,payload):[];
+    return saved.ok===true&&canCacheDashboardRead(path+'/view')?[path+'/view']:[];
+  }
+  if(method!=='POST'||!payload)return [];
+  const input=payload as Record<string,unknown>;
+  const prior=path==='mail/send'?input.draftId:input.id;
+  if(typeof prior!=='string'||!canCacheDashboardRead('inbox/'+prior+'/view'))return [];
+  if(path==='mail/send'){
+    if(saved.ok!==true||saved.sentCopy!==true)return [];
+  }else{
+    if(status!==201||saved.id===prior||typeof saved.id!=='string'||!canCacheDashboardRead('inbox/'+saved.id+'/view'))return [];
+    if(path==='inbox/draft-sync'&&(input.action!=='update'||input.owner!==owner||saved.owner!==owner||
+      typeof input.operation!=='string'||!input.operation||saved.operation!==input.operation))return [];
+  }
+  return ['inbox/'+prior+'/view'];
+}
+
 // Each projection owns a separate queue. Replacing a snapshot invalidates
 // reads started before it and waits for writes already in the storage bridge.
 export function directoryCache(){
@@ -142,5 +172,24 @@ export function messageCacheQueue(){
       generation++;
       return enqueue(erase);
     },
+  };
+}
+
+// Message flags and folder membership affect the mailbox listing. The message
+// body is immutable, but permanent deletion must retire both copies.
+export function mailboxCache(){
+  const index=messageCacheQueue();
+  const bodies=messageCacheQueue();
+  return {
+    beginRead(path:string){
+      const target=path.startsWith('inbox?')?index:
+        path.startsWith('inbox/')&&path.endsWith('/view')?bodies:undefined;
+      if(!target)return;
+      const revision=target.revision();
+      return (write:()=>Promise<unknown>)=>target.save(revision,write);
+    },
+    change:index.remove,
+    remove:(dropBodies:()=>Promise<unknown>,dropRows:()=>Promise<unknown>)=>
+      Promise.all([bodies.remove(dropBodies),index.remove(dropRows)]),
   };
 }

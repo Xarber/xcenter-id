@@ -94,3 +94,8 @@ test('long external sender lines and multilingual previews respect the encoded b
   assert.ok(index.messages.length>=50&&index.messages.length<1000);
   assert.equal(offlineMailbox(index,path+'&q='+encodeURIComponent('📷')).messages[0].id,id(999));
 });
+
+test('older numeric sender badges are preserved as booleans in a saved mailbox',()=>{
+  const index=mergeMailbox(null,path,page([{...message(11),badges:{verified:1,admin:0}}]));
+  assert.deepEqual(offlineMailbox(index,path).messages[0].badges,{verified:true,admin:false});
+});

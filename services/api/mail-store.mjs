@@ -444,7 +444,7 @@ export function openMailStore({ accountsPath, mailPath, configuration,accountSer
         }
         const id=deliver(owner,raw);
         if(!id)return false;
-        db.prepare("UPDATE mail_items SET folder='Drafts',flags=? WHERE id=?").run(JSON.stringify(['\\Draft']),id);
+        db.prepare("UPDATE mail_items SET folder='Drafts',flags=? WHERE id=?").run(JSON.stringify(['\\Draft','\\Seen']),id);
         if(pending)db.prepare('INSERT INTO mail_draft_receipts VALUES(?,?,?,?,?)')
           .run(owner,pending.operation,pending.issued,proof,id);
         return id;

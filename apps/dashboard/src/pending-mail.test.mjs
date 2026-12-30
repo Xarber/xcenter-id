@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
-import {saveLocalDraft,discardLocalDraft,flushDrafts,syncMailboxDrafts,listDrafts,watchDrafts} from './pending-mail.ts';
+import {saveLocalDraft,discardLocalDraft,flushDrafts,syncMailboxDrafts,listDrafts,watchDrafts,visibleMailboxRows} from './pending-mail.ts';
 import {recoverSessionOutbox} from './session-outbox.ts';
 const owner=randomUUID(),key='pending-mail-drafts-v1';
 const fields={to:'',subject:'Pending',text:'Hi',formatted:true,attachment:{name:'hello.txt',content:'SGk='}};
@@ -12,6 +12,21 @@ function store(){
     put:async(k,val)=>data.set(k,structuredClone(val)),remove:async k=>data.delete(k)};
 }
 const receipt=m=>({owner,operation:m.operation,id:randomUUID()});
+test('a pending edit replaces its older draft row only until discarded, conflicted or synced',async()=>{
+  const a=store(),id=randomUUID(),other=randomUUID();
+  const saved={id,folder:'Drafts'},sibling={id:other,folder:'Drafts'},moved={id,folder:'Archive'};
+  const page=[saved,sibling,moved];
+  const [created]=await saveLocalDraft(owner,a,fields);
+  assert.deepEqual(visibleMailboxRows(page,[created]),page);
+  const rows=await saveLocalDraft(owner,a,{...fields,id});
+  const [edit]=rows;
+  assert.deepEqual(visibleMailboxRows(page,rows),[sibling,moved]);
+  assert.deepEqual(visibleMailboxRows(page,[{...edit,sent:true}]),[sibling,moved]);
+  assert.deepEqual(visibleMailboxRows(page,[{...edit,conflict:true}]),page);
+  const kept=await discardLocalDraft(owner,a,edit.mutation.operation);
+  assert.deepEqual(visibleMailboxRows(page,kept),[saved,sibling,moved]);
+  assert.deepEqual(visibleMailboxRows([sibling],[]),[sibling]);
+});
 test('offline drafts retain attachments across edits, account renewal and retries without sending',async()=>{
   const a=store(),b=store(),list=await saveLocalDraft(owner,a,fields);
   const old=list[0].mutation.operation;

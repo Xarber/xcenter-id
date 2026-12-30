@@ -1,9 +1,11 @@
+import {MailPortrait} from './MailReader.web';
+import {visibleMailboxRows,type PendingDraft} from './pending-mail';
 import {accountLocale,accountMessage,formatAccountMessage} from './account-locale';
 import Skeleton from './Skeleton.web';
 import MailActions from './MailActions.web';
-import {mailboxLabel as folderLabel,mailSelection} from './mail-message';
+import {mailboxLabel as folderLabel,mailListPerson,mailSelection} from './mail-message';
 import {useEffect,useMemo,useState,type FormEvent} from 'react';
-import {Archive,BadgeCheck,FileText,Folder,FolderPlus,Inbox,Pencil,Mail,Paperclip,RefreshCw,Search,Send,ShieldAlert,ShieldCheck,Star,Trash2,UserRound} from 'lucide-react';
+import {Archive,BadgeCheck,FileText,Folder,FolderPlus,Inbox,Pencil,Mail,Paperclip,RefreshCw,Search,Send,ShieldAlert,ShieldCheck,Star,Trash2} from 'lucide-react';
 
 import type {MailChange,MailSummary,MailboxResult} from './mail-message';
 export type {MailFolder,MailSummary,MailboxResult,MailChange} from './mail-message';
@@ -11,7 +13,8 @@ const builtIn={INBOX:Inbox,Archive,Sent:Send,Drafts:FileText,Junk:ShieldAlert,Tr
 export {folderLabel};
 
 
-export function MailboxList({offline=false,folder,data,loading,busy,offset,onFolder,onQuery,onOffset,onRefresh,onOpen,onChange,onDelete,onFolderEdit,failure}:{
+export function MailboxList({offline=false,folder,data,drafts,loading,busy,offset,onFolder,onQuery,onOffset,onRefresh,onOpen,onChange,onDelete,onFolderEdit,failure}:{
+  drafts:readonly PendingDraft[];
   offline?:boolean;folder:string;data:MailboxResult|null;loading:boolean;busy:boolean;offset:number;failure:string;
   onFolder:(name:string)=>void;onQuery:(query:Record<string,string>)=>void;onOffset:(offset:number)=>void;onRefresh:()=>void;
   onOpen:(item:MailSummary)=>void;onChange:(ids:string[],change:MailChange)=>Promise<boolean>;onDelete:(ids:string[])=>Promise<boolean>;
@@ -24,7 +27,9 @@ export function MailboxList({offline=false,folder,data,loading,busy,offset,onFol
   const [folderForm,setFolderForm]=useState<'create'|'rename'|null>(null);
   const [folderName,setFolderName]=useState('');
   const folders=data?.folders??Object.keys(builtIn).filter(name=>name!=='*').map(name=>({name,total:0,unread:0}));
-  const messages=data?.messages??[];
+  const page=data?.messages??[];
+  const messages=visibleMailboxRows(page,drafts);
+  const empty=!page.length&&!(folder==='Drafts'&&drafts.length);
   const selection=mailSelection(messages,selected,folder);
   const language=accountLocale();
   const date=useMemo(()=>new Intl.DateTimeFormat(language,{month:'short',day:'numeric'}),[language]);
@@ -83,16 +88,17 @@ export function MailboxList({offline=false,folder,data,loading,busy,offset,onFol
         {!!selection.ids.length&&<MailActions selection={selection} folders={folders} folder={folder} disabled={disabled}
           perform={action=>action==='delete'?void onDelete(selection.ids).then(ok=>{if(ok)setSelected([]);}):void change(action)}/>}
       </div>}
-      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label={accountMessage('uiLoadingMail',"Loading mail")}/>:!messages.length?<p className="xc-empty">{query||filter!=='all'?accountMessage('uiNoMessagesMatchTheseFilters',"No messages match these filters."):formatAccountMessage('uiMailboxEmptyName',{name:folderLabel(folder)})+'.'}</p>:null}
+      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label={accountMessage('uiLoadingMail',"Loading mail")}/>:empty?<p className="xc-empty">{query||filter!=='all'?accountMessage('uiNoMessagesMatchTheseFilters',"No messages match these filters."):formatAccountMessage('uiMailboxEmptyName',{name:folderLabel(folder)})+'.'}</p>:null}
       <ul className="xc-mail-list" aria-busy={loading}>
         {messages.map(item=>{
+          const person=mailListPerson(item);
           const unread=!item.flags.includes('\\Seen');
           const subject=item.subject||accountMessage('noSubject','(No subject)');
           return <li data-checked={!offline&&selected.includes(item.id)} className={unread?'xc-mail-row xc-mail-unread':'xc-mail-row'} key={item.id}>
             {!offline&&<label className="xc-mail-tick"><input type="checkbox" aria-label={formatAccountMessage('uiSelectName',{name:subject})} checked={!offline&&selected.includes(item.id)} disabled={offline||disabled} onChange={event=>setSelected(current=>event.target.checked?[...current,item.id]:current.filter(id=>id!==item.id))}/></label>}
             <button type="button" className="xc-mail-open" onClick={()=>onOpen(item)}>
-              <span className="xc-avatar" aria-hidden="true"><UserRound size={17}/></span>
-              <span className="xc-mail-lines"><span className="xc-mail-address"><span>{item.folder==='Sent'||item.folder==='Drafts'?item.to||accountMessage('uiNoRecipientLabel','No recipient'):item.from||accountMessage('nfUnknownSender','Unknown sender')}</span>{item.badges?.verified&&<BadgeCheck size={15} aria-label={accountMessage('nfVerifiedSender',"Verified sender")}/>}{item.badges?.admin&&<ShieldCheck size={15} aria-label={accountMessage('nfAdministrator',"Administrator")}/>}</span>
+              <MailPortrait person={person}/>
+              <span className="xc-mail-lines"><span className="xc-mail-address"><span>{person.name}</span>{person.verified&&<BadgeCheck size={15} aria-label={accountMessage('nfVerifiedSender',"Verified sender")}/>}{person.admin&&<ShieldCheck size={15} aria-label={accountMessage('nfAdministrator',"Administrator")}/>}</span>
                 <span className="xc-mail-subject">{unread&&<span className="xc-mail-dot" aria-label={accountMessage('nfUnread',"Unread")}/>}{subject}</span><span className="xc-mail-snippet">{item.preview}</span>
               <span className="xc-mail-indicators"><time dateTime={new Date(item.received).toISOString()}>{date.format(item.received)}</time><span>{item.flags.includes('\\Flagged')&&<Star size={15} aria-label={accountMessage('nfFlagged',"Flagged")}/>}{item.hasAttachments&&<Paperclip size={15} aria-label={accountMessage('uiHasAttachments',"Has attachments")}/>}</span></span>
               </span>
@@ -102,7 +108,7 @@ export function MailboxList({offline=false,folder,data,loading,busy,offset,onFol
       </ul>
       {data&&(offset>0||data.nextOffset!==null)&&<footer className="xc-mail-pagination">
         <button className="xc-button xc-secondary" disabled={!offset||disabled} onClick={()=>{setSelected([]);onOffset(offset-50);}}>{accountMessage('lvPrevious',"Previous")}</button>
-        <span>{Math.min(offset+1,data.total)}–{Math.min(offset+messages.length,data.total)} of {data.total}</span>
+        <span>{Math.min(offset+1,data.total)}–{Math.min(offset+page.length,data.total)} of {data.total}</span>
         <button className="xc-button xc-secondary" disabled={data.nextOffset===null||disabled} onClick={()=>{setSelected([]);onOffset(data.nextOffset??offset);}}>{accountMessage('lvNext',"Next")}</button>
       </footer>}
     </div>

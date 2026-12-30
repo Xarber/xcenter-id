@@ -16,7 +16,7 @@ test('offline profile retains the inline avatar without unrelated response prope
   assert.equal(sanitizeDashboardRead('me',{account:{profile},sessionExpiresAt,locked:true}),null);
 });
 
-import {deletedMessageViews} from './offline-dashboard-data.ts';
+import {deletedMessageViews,retiredMessageViews} from './offline-dashboard-data.ts';
 test('only permanent inbox deletion invalidates the corresponding message views',()=>{
   const id='00000000-0000-4000-8000-000000000001';
   const data={ids:[id,id,'../me',null]};
@@ -31,7 +31,67 @@ test('a server-confirmed missing message expires the local copy, but outages ret
   assert.deepEqual(deletedMessageViews('me','GET',undefined,404),[]);
 });
 
-import {messageCacheQueue} from './offline-dashboard-data.ts';
+test('only a confirmed replacement retires the prior draft reader copy',()=>{
+  const id='00000000-0000-4000-8000-000000000001',next='00000000-0000-4000-8000-000000000002';
+  const path='inbox/'+id,old=[path+'/view'];
+  const update={action:'update',id,owner:'self',operation:'same-edit'};
+  const receipt={owner:'self',operation:'same-edit',id:next};
+  const expire=(request,reply,code=201)=>retiredMessageViews('inbox/draft-sync','POST',request,code,reply,'self');
+  assert.deepEqual(expire(update,receipt),old);
+  for(const reply of [null,{},{...receipt,id},{...receipt,id:'../me'},{...receipt,owner:'other'},{...receipt,operation:'lost'}])
+    assert.deepEqual(expire(update,reply),[]);
+  for(const request of [undefined,{...update,id:'../me'},{...update,action:'create'},{...update,operation:''},{...update,owner:'other'}])
+    assert.deepEqual(expire(request,receipt),[]);
+  for(const status of [202,403,412,500])assert.deepEqual(expire(update,receipt,status),[]);
+  assert.deepEqual(retiredMessageViews('inbox/drafts','POST',{id},201,{id:next},'self'),old);
+  assert.deepEqual(retiredMessageViews('inbox/drafts','POST',{id},409,{},'self'),[]);
+  assert.deepEqual(retiredMessageViews('mail/send','POST',{draftId:id},200,{ok:true,sentCopy:true},'self'),old);
+  assert.deepEqual(retiredMessageViews('mail/send','POST',{draftId:id},200,{ok:true,sentCopy:false},'self'),[]);
+  assert.deepEqual(retiredMessageViews('mail/send','POST',{draftId:id},503,{ok:true,sentCopy:true},'self'),[]);
+  assert.deepEqual(retiredMessageViews(path+'/view','GET',undefined,404,null,'self'),old);
+  assert.deepEqual(retiredMessageViews(path,'DELETE',undefined,200,{ok:true},'self'),old);
+  assert.deepEqual(retiredMessageViews(path,'DELETE',undefined,403,{ok:true},'self'),[]);
+  assert.deepEqual(retiredMessageViews('inbox','DELETE',{ids:[id]},200,{deleted:1},'self'),old);
+  assert.deepEqual(retiredMessageViews('inbox','DELETE',{ids:[id]},200,{deleted:0},'self'),[]);
+  assert.deepEqual(retiredMessageViews('inbox','PATCH',{ids:[id]},200,{updated:1},'self'),[]);
+});
+
+import {mailboxCache,messageCacheQueue} from './offline-dashboard-data.ts';
+test('marking a message read during a slow inbox write keeps the opened body and drops stale lists',async()=>{
+  const mail=mailboxCache(),order=[];
+  let release;
+  const busy=new Promise(resolve=>{release=resolve;});
+  const view=mail.beginRead('inbox/00000000-0000-4000-8000-000000000001/view');
+  const listing=mail.beginRead('inbox?folder=INBOX');
+  const initial=listing(async()=>{await busy;order.push('inbox');});
+  await Promise.resolve();
+  const body=view(async()=>{order.push('body');});
+  const patch=mail.change(async()=>{order.push('read');});
+  release();
+  await Promise.all([initial,body,patch]);
+  await listing(async()=>{order.push('stale');});
+  assert.ok(order.includes('body'));
+  assert.deepEqual(order.filter(event=>event!=='body'),['inbox','read']);
+  assert.equal(mail.beginRead('profile'),undefined);
+});
+
+test('a permanently removed message cannot return from a late inbox or body response',async()=>{
+  const mail=mailboxCache(),events=[];
+  const path='inbox/00000000-0000-4000-8000-000000000001/view';
+  const view=mail.beginRead(path),list=mail.beginRead('inbox?folder=INBOX');
+  let release;
+  const busy=new Promise(resolve=>{release=resolve;});
+  const writing=view(async()=>{await busy;events.push('body');});
+  await Promise.resolve();
+  const gone=mail.remove(async()=>{events.push('removed body');},async()=>{events.push('removed row');});
+  release();
+  await Promise.all([writing,gone]);
+  await Promise.all([view(async()=>events.push('late body')),list(async()=>events.push('late row'))]);
+  assert.deepEqual(events.filter(event=>event!=='removed row'),['body','removed body']);
+  assert.ok(events.includes('removed row'));
+  await mail.beginRead(path)(async()=>events.push('fresh'));
+  assert.equal(events.at(-1),'fresh');
+});
 test('mail removal waits for in-flight writes and prevents a late response restoring a deleted message',async()=>{
   const cache=messageCacheQueue(),events=[];
   const old=cache.revision();

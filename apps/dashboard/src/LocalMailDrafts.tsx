@@ -7,15 +7,17 @@ import {listDrafts,watchDrafts,saveLocalDraft,discardLocalDraft,syncMailboxDraft
 import type {Store} from './pending-uploads';
 
 type Request=(path:string,data?:object)=>Promise<any>;
-type Setup={owner?:string;store?:Store;request:Request;offline:boolean;refresh:()=>void};
-export function useLocalMailDrafts({owner,store,request,offline,refresh}:Setup){
+type Setup={owner?:string;store?:Store;request:Request;offline:boolean;focused?:boolean;refresh:()=>void};
+export function useLocalMailDrafts({owner,store,request,offline,focused=true,refresh}:Setup){
   const [snapshot,show]=useState<{store:Store;rows:PendingDraft[];error?:boolean}>();
   const [selected,select]=useState('');
   const [changed,setChanged]=useState(false);
   const latest=useRef(refresh);
   latest.current=refresh;
   useEffect(()=>{
-    if(!owner||!store)return;
+    // The native inbox stays mounted behind a message. A local reply saved
+    // there is not a server sync event, so read the journal on return.
+    if(!focused||!owner||!store)return;
     let live=true;
     async function read(owner:string,store:Store){
       try{
@@ -26,7 +28,7 @@ export function useLocalMailDrafts({owner,store,request,offline,refresh}:Setup){
     void read(owner,store);
     const stop=watchDrafts(owner,()=>{void read(owner,store);latest.current();});
     return ()=>{live=false;stop();};
-  },[store,owner]);
+  },[focused,store,owner]);
   const active=snapshot?.store===store?snapshot:undefined;
   const rows=active?.rows??[];
   const enabled=!!owner&&!!store&&!active?.error;

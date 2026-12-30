@@ -25,3 +25,13 @@ The website and client release remained 1.18.0 at `27fd60e` during the storage m
 - **UADS-SEC-001.** Eight service-export and storage cases passed again using synthetic data on an isolated copy of the exact API source with the appliance runtime. The first scratch volume was smaller than the API's 256 MiB reserve and lacked a test-only script. The retry used the normal 512 MiB temporary volume and the fixture. No user records were opened for that HTTP test. Production account-specific interaction and hardware-backed ADP are separate checks.
 
 Keyed storage does not prevent the running service from processing authorized API requests. Already downloaded files, unexamined external copies and reclaimed filesystem blocks are outside the verified scope. No claim is made about erasure of old free space.
+
+## End-to-end developer downloads · 30 December 2026
+
+AUTHN-389, UADS-SEC-001, UADS-PLAT-001. A new synthetic, verified registration wrote one JSON service record and a 98,307-byte random file through its backend API. All work used loopback, disposable credentials and fresh storage keys. The first run refused to create persistent state without a key. The first browser session lacked the test session cookie and showed a sign-in request. Both conditions were corrected in the test fixture without changing live configuration. The service export, registry, application data and sealed stream sources matched `33c2451`.
+
+- Chrome used the signed 1.19.0 web assets in a disposable profile at 1220 and 365 CSS pixels. The UI showed encrypted download links and a key notice. No JSON editor appeared. Both original filenames gained the correct extension and both widths handed encrypted bytes to the browser.
+- The existing iPhone 16 Pro simulator on iOS 18.6 and a disposable Android 16 emulator overlay mounted the actual `ApplicationStorage`, `AppFileContainer` and native file handler from the same revision in development clients. On each, the operating system share sheet opened for both entries. The test read only the four fixture files while sharing was open. No export was sent. The temporary copies disappeared after cancelling.
+- All eight downloads restored the exact record value or binary contents with the fixture app's key. All eight rejected the other app's key. The portal did not need the key. The test shut down the loopback API, discarded its keys and temporary databases and restored the development entry point. Production accounts, apps and keys were not used.
+
+These checks cover the dashboard boundary and the native share handoff. They do not prove physical-device behavior or that a third-party recipient saves a file correctly after sharing. The backend service's authorized access is unchanged.

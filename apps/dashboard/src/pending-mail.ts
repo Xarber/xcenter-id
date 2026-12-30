@@ -9,6 +9,17 @@ export type DraftContent={
 };
 type Mutation=DraftContent&{owner:string;operation:string;issued:number;action:'create'|'update'};
 export type PendingDraft={mutation:Mutation;sent?:boolean;conflict?:boolean};
+
+// The editable copy is already in "Drafts on this device". Keep the mailbox
+// page intact for pagination, discard and conflict recovery.
+export function visibleMailboxRows<T extends {folder:string;id:string}>(page:T[],pending:readonly PendingDraft[]){
+  if(!pending.length)return page;
+  const edited=new Set<string>();
+  for(const {mutation,conflict} of pending)
+    if(!conflict&&mutation.action==='update'&&mutation.id)edited.add(mutation.id);
+  return edited.size?page.filter(row=>row.folder!=='Drafts'||!edited.has(row.id)):page;
+}
+
 const allowed=new Set(['owner','operation','issued','action','id','to','subject','text','formatted','from','attachment']);
 const maxFile=256*1024;
 function valid(_owner:string,{mutation:m}:PendingDraft){

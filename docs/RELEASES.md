@@ -103,7 +103,7 @@ Chrome at 390 px exercised secure-folder PIN and virtual passkey enrollment/unlo
 
 ### Shared 1.4.0 version
 
-The current marketing version is 1.4.0 on web, desktop, iOS and Android. Native build 38 supersedes the earlier 1.3.0 preview. The [replacement mobile preview](https://github.com/Xarber/xcenter-id/actions/runs/47659009629) builds revision `30f9f35`. The previous desktop 1.4.0 preview remains applicable because its source and version did not change. Source quality checks enforce matching platform versions, package lockfiles and the shared changelog.
+The 1.4.0 preview used the same marketing version on web, desktop, iOS and Android. Native build 38 superseded the earlier 1.3.0 preview. The [replacement mobile preview](https://github.com/Xarber/xcenter-id/actions/runs/47659009629) builds revision `30f9f35`. The previous desktop 1.4.0 preview remains applicable because its source and version did not change. Source quality checks enforce matching platform versions, package lockfiles and the shared changelog.
 
 ### 1.5.0 (6 December) and 1.5.1 follow-up
 
@@ -315,6 +315,8 @@ Before signing on `testing`, `scripts/desktop-preview-order.mjs` reads the [run 
 The lookup is read-only and separate from the signing step. A missing prior counter, wrong source, unrecognized workflow or unavailable metadata fails before signing. Inspect the Actions read permission and run history before retrying. Do not lower a client's high-water mark to take an old export. Stable dispatches keep their own higher range and need no extra lookup. This is ordering for signed artifacts only. Publishing or activating an OTA remains a separate release operation.
 
 ### Reproducible Expo runtimes for local and hosted builds
+
+[Build 76, version 1.19.0](reports/production-76-2026-12-30.md) is the baseline for the December 30 signed feeds. All five previously tested build 75 runtime headers returned 204. Those clients need a one-time installer upgrade to get onto the matching feed. Verify compatibility using the actual runtime on a device, since the marketing version alone does not determine eligibility.
 
 For Expo 58, install from the lockfile in a clean checkout, run the matching preparation steps from the native workflow, then run `node scripts/resolve-mobile-runtime.mjs ios /path/to/receipt.json` in the dashboard (or substitute `android`). Export `EXPO_UPDATES_WORKFLOW_OVERRIDE=managed` for prebuild and compilation, including local Xcode builds. Keep the generated top-level ios and android directories ignored. Do not set a fingerprint string. The managed policy recalculates the fingerprint from native dependencies, platform configuration, the autolinked platform module, preparation scripts and the signing certificate. A local change to a native module must produce a different runtime. A local build can share updates with a release only when the reviewed sources and embedded fingerprint match.
 

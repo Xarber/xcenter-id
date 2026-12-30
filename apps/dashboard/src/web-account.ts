@@ -1,4 +1,4 @@
-import {directoryCache,messageCacheQueue,changedPortrait,deletedMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
+import {directoryCache,mailboxCache,messageCacheQueue,changedPortrait,changesStoredMail,retiredMessageViews,cacheDashboardResponse,canCacheDashboardRead,requiresConnection,sanitizeDashboardRead,unavailableOffline} from './offline-dashboard-data';
 import {mailChange,mailQuery,mergeMailbox,forgetMailRows} from './offline-mail-index';
 import {offlineFilesPage} from './offline-file-index';
 
@@ -15,11 +15,11 @@ export class AccountApiError extends Error {
   }
 }
 
-const messages=messageCacheQueue();
+const messages=mailboxCache();
 const portraits=messageCacheQueue();
 const directory=directoryCache();
 export async function api(path:string, payload?:object, method = payload ? 'POST' : 'GET', signal?:AbortSignal,probe=false) {
-  const revision=messages.revision(),portraitRevision=portraits.revision();
+  const mailSave=messages.beginRead(path),portraitRevision=portraits.revision();
   const directorySave=directory(path,method);
   const cacheRead=cacheDashboardResponse(path,method);
   if(probe&&(path!=='me'||method!=='GET'||payload))throw new Error(requiresConnection());
@@ -44,24 +44,23 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
     }
     throw new Error(unavailableOffline());
   }
-  const removed=deletedMessageViews(path,method,payload);
-  const offlineBefore=removed.length||method==='PATCH'&&path.startsWith('inbox')||cacheRead&&path!=='me'
+  const offlineBefore=changesStoredMail(path,method)||cacheRead&&path!=='me'
     ?(await import('./offline-music.web')).offlineVaultOwner():null;
   const response = await fetch('/account/'+path,{ method, signal, cache:'no-store', ...(path==='me'?{headers:{'X-XID-Avatar':'inline'}}:{}), ...(payload ? {
     headers:{'Content-Type':'application/json','X-AuthNJS-Request':'account-consent'},body:JSON.stringify(payload),
   } : {}) });
   const result = await response.json().catch(() => null);
   signal?.throwIfAborted();
-  const expired=response.status===404?deletedMessageViews(path,method,payload,response.status):removed;
-  if(offlineBefore&&expired.length&&(method==='GET'&&response.status===404||response.ok&&result?.deleted))
-    await messages.remove(()=>import('./offline-music.web').then(async cache=>{
-      await Promise.all([cache.forgetWebMessages(offlineBefore,expired),
-        cache.updateWebMailbox(offlineBefore,index=>forgetMailRows(index,expired))]);
-    }));
+  const expired=offlineBefore?retiredMessageViews(path,method,payload,response.status,result,offlineBefore):[];
+  if(offlineBefore&&expired.length)
+    await messages.remove(
+      ()=>import('./offline-music.web').then(cache=>cache.forgetWebMessages(offlineBefore,expired)),
+      ()=>import('./offline-music.web').then(cache=>cache.updateWebMailbox(offlineBefore,index=>forgetMailRows(index,expired)))
+    );
   if (!response.ok) throw new AccountApiError(response.status,result);
   if(method==='PATCH'&&offlineBefore&&result?.updated){
     const patch=mailChange(path,payload,result.updated);
-    if(patch)await messages.remove(()=>import('./offline-music.web').then(cache=>cache.updateWebMailbox(offlineBefore,patch)));
+    if(patch)await messages.change(()=>import('./offline-music.web').then(cache=>cache.updateWebMailbox(offlineBefore,patch)));
   }
   if(directorySave&&result?.owner&&offlineBefore&&result.owner!==offlineBefore)throw new AccountApiError(403,{error:'Sign in again.'});
   const photos=changedPortrait(path,method,payload);
@@ -86,7 +85,7 @@ export async function api(path:string, payload?:object, method = payload ? 'POST
       };
       if(directorySave&&value)await directorySave(save);
       else if(path.startsWith('contacts/photo/'))void portraits.save(portraitRevision,save);
-      else if((path.endsWith('/view')||path.startsWith('inbox?')))void messages.save(revision,save);
+      else if(mailSave)void mailSave(save);
       else void save().catch(()=>{});
     }
   }

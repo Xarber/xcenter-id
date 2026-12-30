@@ -54,6 +54,7 @@ import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useReducer, type ComponentProps } from 'react';
 import { AccessibilityInfo, ActivityIndicator, AppState, BackHandler, Image, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View, useColorScheme, useWindowDimensions } from 'react-native';
 import { Tabs, ScreenStack, ScreenStackItem } from 'react-native-screens';
+import { SafeAreaView as ScreenSafeArea } from 'react-native-screens/experimental';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import DrawerLayout, { DrawerPosition, DrawerType, type DrawerLayoutMethods } from 'react-native-gesture-handler/ReanimatedDrawerLayout';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -955,6 +956,7 @@ function NativeAccount() {
     hasStackTitle=false
   )=>{
     const tab=pageById[screenRoute.page];
+    const inboxHasOfflineNotice=tab[0]==='mail'&&!screenRoute.detail&&(account?.canReceiveMail||account?.canSendMail);
     const directory=Platform.OS==='ios'&&!signedOut&&(tab[0]==='calendar'||tab[0]==='contacts');
     const ScreenScroll=directory?DirectoryViewport:ScrollView;
     return <ScreenScroll {...directory?{active:screenActive,reducedMotion}:{}}
@@ -976,10 +978,13 @@ function NativeAccount() {
               {!!error&&<Text accessibilityRole="alert" style={{color:colors.danger}}>{error}</Text>}
             </View>
           </SignInFrame>:
-          <>{!screenRoute.detail&&!hasStackTitle&&<>
+          <>{!screenRoute.detail&&!hasStackTitle&&!(tab[0]==='mail'&&(account.canReceiveMail||account.canSendMail))&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
-          {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>:offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}</Text>}
+          {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>
+            :offline&&!inboxHasOfflineNotice&&<Text accessibilityRole="alert" style={{color:colors.muted}}>
+              {tab[0]==='mail'?accountMessage('mailOffline','Offline'):accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}
+            </Text>}
           {tab[0]==='settings'?<View style={{gap:16}}>
           <DisplayPreferences colors={colors} active={screenActive} disabled={pending}
             preferences={preferences} change={preference} reducedMotion={reducedMotion}/>
@@ -1149,7 +1154,7 @@ function NativeAccount() {
         normal:{tabBarItemIconColor:colors.muted,tabBarItemTitleFontColor:colors.muted},
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
-    >{id==='files'&&account&&token
+    ><TabViewport>{id==='files'&&account&&token
       ?<NativeFileStack key={account.id}
       offline={!!offline}
       resumedEdits={resumedEdits}
@@ -1172,6 +1177,7 @@ function NativeAccount() {
         nativeRouteKey(item),nativeEvent.dismissCount,id
       )}
       headerConfig={{hidden:index===0,title:item.detail?.kind==='contact'?accountMessage('dxContact','Contact'):
+        item.detail?.kind==='mail-settings'?accountMessage('mailSettings','Addresses and limits'):
         item.detail?.kind==='contact-edit'?accountMessage('dxEditContact','Edit contact'):item.detail?nativeDetailTitles[item.detail.kind]:item.backupClient?accountMessage('uiAppBackups','App backups'):navigationLabel(item.page,pageById[item.page][1]),backgroundColor:colors.panel,color:colors.accent,titleColor:colors.ink}}
       contentStyle={{backgroundColor:colors.background}}>
       {(
@@ -1187,7 +1193,7 @@ function NativeAccount() {
           index===navigation.stacks[id].length-1,
         index>0
       )}
-      </ScreenStackItem>)}</ScreenStack>}</Tabs.Screen>)}</Tabs.Host>
+      </ScreenStackItem>)}</ScreenStack>}</TabViewport></Tabs.Screen>)}</Tabs.Host>
       :signedOut&&!stored.length?loginPanel(false):renderBody()}
     {addingLogin&&<Modal visible animationType={reducedMotion?'none':'slide'} onRequestClose={cancelAdd}>
       <SafeAreaProvider><SafeAreaView style={{flex:1,backgroundColor:'#101c36'}}>
@@ -1236,6 +1242,15 @@ function NativeAccount() {
 export default function App(){
   useEffect(()=>{clearInterruptedPhotoImports();},[]);
   return <GestureHandlerRootView style={styles.screen}><SafeAreaProvider><UpdateProvider><NativeAccount/></UpdateProvider></SafeAreaProvider></GestureHandlerRootView>;
+}
+
+// Android's tab host overlays its screens and reports the measured bar as an
+// interface inset. It drops to zero for a fullscreen viewer. The outer shell
+// already handles the system edges and iOS adjusts its scroll views natively.
+function TabViewport({children}:{children:React.ReactNode}){
+  return Platform.OS==='android'
+    ?<ScreenSafeArea edges={{bottom:true}} insetType="interface">{children}</ScreenSafeArea>
+    :<>{children}</>;
 }
 
 const styles=StyleSheet.create({

@@ -31,7 +31,7 @@ async function exercise(windowless,version){
   const now=new Date(),date=[now.getFullYear(),now.getMonth()+1,now.getDate()].map(x=>String(x).padStart(2,'0')).join('');
   const tasks=['Pick up prints','Reserve a seat'].map((title,i)=>({title,completed:false,due:date,id:i+'.ics',tag:'"draft"'}));
   const applied=new Set(),posts=[],drafts=[];
-  const draftId=crypto.randomUUID();
+  const draftId=crypto.randomUUID(),editedId=crypto.randomUUID();
   const book={calendar:[{id:'one.ics',title:'Dinner',start:date,tag:'"event"'}],contacts:[]};
   const changes=[];
   const iconUrl='/public/app-icons/'+folder+'?v=1234567890abcdef';
@@ -83,20 +83,27 @@ async function exercise(windowless,version){
     }
     if(path==='inbox/draft-sync'){
       const value=JSON.parse(options.body);drafts.push(value);
-      if(options.method!=='POST'||value.owner!==owner||!value.operation||value.action!=='create'||value.text!=='Unsent text'||drafts.length>1){
+      const creating=drafts.length===1&&value.action==='create'&&!value.id&&value.text==='Unsent text';
+      const replacing=drafts.length===2&&value.action==='update'&&value.id===draftId&&value.text==='Offline edit'&&value.operation!==drafts[0].operation;
+      if(options.method!=='POST'||value.owner!==owner||!value.operation||(!creating&&!replacing)){
         errors.push('Incorrect mail replay');throw Error('Invalid draft');
       }
-      return Response.json({owner,id:draftId,operation:value.operation});
+      return Response.json({owner,id:creating?draftId:editedId,operation:value.operation},{status:201});
     }
-    const saved={...message,id:draftId,folder:'Drafts',subject:'Re: Synthetic delivery',preview:'Unsent text'};
+    const saved={...message,id:drafts.length>1?editedId:draftId,folder:'Drafts',subject:'Re: Synthetic delivery',preview:drafts.at(-1)?.text};
     if(path==='inbox'){
       const folder=target.searchParams.get('folder');
       const messages=folder==='Saved items'?[message]:folder==='Drafts'&&drafts.length?[saved]:[];
-      return Response.json({folders:[{name:'INBOX',total:0,unread:0},{name:'Saved items',total:1,unread:0},{name:'Drafts',total:drafts.length,unread:0}],
+      return Response.json({folders:[{name:'INBOX',total:0,unread:0},{name:'Saved items',total:1,unread:0},{name:'Drafts',total:drafts.length?1:0,unread:0}],
         messages,total:messages.length,nextOffset:null});
     }
-    if(path==='inbox/'+draftId+'/view')return Response.json({...saved,text:saved.preview,attachments:[]});
-    if(path==='inbox/'+mailId+'/view')return Response.json({...message,text:'Saved letter',attachments:[]});
+    if(path==='inbox/'+saved.id+'/view')return Response.json({...saved,text:saved.preview,attachments:[]});
+    if(path==='inbox/'+mailId+'/view')return Response.json({...message,text:'Saved letter',attachments:[],
+      address:'test@example.invalid',sender:{name:'Example sender'},badges:{verified:0,admin:0},
+      formattedBody:{version:1,blocks:[
+        {kind:'paragraph',runs:[{text:'Saved letter',bold:true}]},
+        {kind:'action',runs:[{text:'Open invitation',href:'https://example.invalid/invite'}]},
+      ]}});
     if(path==='calendar'||path==='contacts'){
       const items=book[path];
       if(options?.method==='POST'){
@@ -203,6 +210,13 @@ async function exercise(windowless,version){
           await wait('selection cleared',()=>!get('.xc-message-tools'));
         }else if(get('.xc-mail-tick,.xc-mail-selection,.xc-message-tools'))throw Error('Offline mailbox is writable');
         open.click();
+        await wait('formatted saved message',()=>get('.xc-mail-document strong')?.textContent==='Saved letter');
+        const action=get('.xc-mail-document .xc-mail-link-row a');
+        if(get('.xc-mail-byline')?.textContent!=='Example sender'||get('.xc-mail-byline [role="img"]')||
+            action?.href!=='https://example.invalid/invite'||action.rel!=='noreferrer noopener'||
+            !action.parentElement.textContent.includes('example.invalid'))
+          throw Error('Wrong saved sender, badge or destination');
+        (await button('Show plain text')).click();
         await wait('saved message',()=>get('.xc-mail-body')?.textContent==='Saved letter');
         if(!online){
           if(get('a[href^="/account/inbox/"]')||[...document.querySelectorAll('.xc-mail-reader-actions button')].some(b=>!['Reply','Forward'].includes(b.innerText.trim())))
@@ -320,6 +334,38 @@ async function exercise(windowless,version){
     (await button('Drafts')).click();
     (await wait('draft in saved mailbox',()=>get('.xc-mail-row .xc-mail-open'))).click();
     await wait('saved draft body available offline',()=>get('.xc-mail-body')?.textContent==='Unsent text');
+    (await button('Edit draft')).click();
+    const body=await wait('reopened draft text',()=>get('.xc-compose-dialog[open] textarea'));
+    if(body.value!=='Unsent text')throw Error('Missing saved draft body');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(body),'value').set.call(body,'Offline edit');
+    body.dispatchEvent(new Event('input',{bubbles:true}));
+    await delay(80);
+    (await button('Save draft')).click();
+    await wait('saved offline edit',()=>has('Drafts on this device')&&!get('.xc-compose-dialog[open]'));
+    await wait('draft list refreshed',()=>get('.xc-mail-list')?.getAttribute('aria-busy')==='false');
+    if(get('.xc-mail-row')||get('.xc-mail-list')?.parentElement?.querySelector('.xc-empty')||drafts.length!==1)
+      throw Error('Edited draft still offered its stale copy, empty state or unintended replay');
+    // Test only key presence in this disposable browser. The index may
+    // already hide the old ID while its separate reader copy still exists.
+    const db=await new Promise((resolve,reject)=>{
+      const req=indexedDB.open('xcenter-i-d-offline-music');
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+    });
+    const cached=id=>new Promise((resolve,reject)=>{
+      const key=owner+'/screen/inbox/'+id+'/view';
+      const req=db.transaction('listings').objectStore('listings').count(key);
+      req.onsuccess=()=>resolve(req.result===1);req.onerror=()=>reject(req.error);
+    });
+    try{
+      if(!await cached(draftId))throw Error('Pending edit removed the last saved copy');
+      online=true;
+      window.dispatchEvent(new Event('online'));
+      await wait('draft edit replayed',()=>drafts.length===2&&!has('Drafts on this device'));
+      for(let i=0;i<80&&!await cached(editedId);i++)await delay(80);
+      if(!await cached(editedId))throw Error('Replacement draft was not saved offline');
+      if(await cached(draftId))throw Error('Superseded draft still available by its old ID');
+      if(!await cached(mailId))throw Error('Unrelated message was removed');
+    }finally{db.close();}
     if(blocked||errors.length)throw Error('Offline reminder errors '+blocked+' '+errors.join(' '));
     return;
   }

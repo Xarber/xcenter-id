@@ -154,3 +154,14 @@ Each job checks disk, revision and current total usage, including prior changes 
 ### Returning to a linked app
 
 See [Account Overview trust boundaries](SIGN_IN_GROUPS.md#issuer-protocol-for-account-overview). Keep the device reference distinct from the private installation proof, and restrict framing to the checked parent of the suggestion page. Both routes are rate limited and uncached. Only the issuer frame uses a browser cookie for discovery. The apply route requires an independent tap receipt. The ordinary authorization and sign-in pages remain unframeable. A product can resume only a current client-specific grant. Never send a new permission, inactive account or stale tap through that fast path.
+
+
+### Untrusted email content
+
+The X-Center notification card uses local styling. A copied heading, brand or footer cannot grant a sender a badge or select the template. The reader also checks for a trusted service sender and the expected non-linked labels. Inside the card, actions still pass the ordinary link checks, including visible off-site destinations. Showing a notification never opens a link.
+
+A message body and every display name are sender input. A user opening mail should neither authorize an action nor reveal activity to a tracking server. After MIME parsing, the inbox route checks that the account is still current and that the message still exists before sending headers, content, attachment details or attachment bytes. Older listing requests drop messages removed during preview generation. Only delivery-time trust metadata can set a badge. A service portrait additionally requires the corresponding address. A personal picture lookup is limited to a trusted primary address and an explicitly public profile photo. Alias owners are never resolved for the reader.
+
+The [reader](MAIL.md#reading-a-message) emits a constrained text document with no sender-defined elements or event handlers. Both renderers use ordinary text nodes and check links before opening them. External destinations have a visible host. Browser links open without a referrer or access to the original page. Bare labels and external link destinations may still be misleading. A sender badge does not attest to a linked site. No image, font or tracking request is made on behalf of a message.
+
+A formatted part is limited to 384 Ki characters, 48 nested elements, 9,000 tags, 450 blocks, 1,600 runs, 150,000 text characters and 240 KiB serialized. Each link has a 2,048-character limit and rejects credentials, control characters, backslashes and non-HTTPS schemes. The legacy text path and separately authorized downloads remain available. No raw HTML is placed in a browser DOM or native web view. The encrypted offline store retains the same bounded presentation under the account’s existing lease. Cached badges reflect receipt-time evidence.

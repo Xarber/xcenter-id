@@ -16,10 +16,12 @@ import {approveDevice,newDevice,pairingFingerprint,prepareVault,protectedCollect
 import {createDeviceSigningKey,proveRecovery,signDeviceRevocation} from '../crypto.mjs';
 
 const cwd=fileURLToPath(new URL('../',import.meta.url));
-const {positionals:[platform],values:{simulator,signer}}=parseArgs({
-  allowPositionals:true,options:{simulator:{type:'string'},signer:{type:'boolean'}},
+const {positionals:[platform],values:{simulator,emulator,signer}}=parseArgs({
+  allowPositionals:true,options:{simulator:{type:'string'},emulator:{type:'string'},signer:{type:'boolean'}},
 });
 if(simulator!==undefined)assert.ok(simulator,'Specify the exact simulator ID.');
+if(platform==='cross')assert.ok(simulator&&emulator,'Specify both --simulator and --emulator for cross-device checks.');
+else assert.equal(emulator,undefined,'--emulator requires cross.');
 if(signer)assert.ok(platform==='apple'&&simulator,'--signer requires an Apple simulator.');
 const build=mkdtempSync(join(tmpdir(),'xid-custody-'));
 let cleanupTarget;
@@ -52,7 +54,7 @@ function androidEmulator(serial){
   return [adb,...target,'shell','-T','cd '+dir+' && CLASSPATH='+dex+' app_process /system/bin it.xcenter.pilot.AndroidCheck'];
 }
 
-function harness(){
+function harness(platform,simulator){
   if(platform==='apple'){
     const executable=join(build,'check');
     const args=['-swift-version','6','-warnings-as-errors','apple/VaultProtocol.swift',
@@ -79,12 +81,22 @@ function harness(){
       'checks/AndroidHostCheck.java','checks/AndroidCheck.java']);
     return simulator?androidEmulator(simulator):['java','-cp',build,'it.xcenter.pilot.AndroidCheck'];
   }
-  throw Error('Choose apple or android.');
+  throw Error('Choose apple, android or cross.');
 }
 
 // Test-only subprocess pipes carry ephemeral secrets between fixture roles.
 // No secret is passed as an argument, printed or stored on disk.
-async function enrollment({scenario,issuer,owner,service,send,next,readEnvelope}){
+async function webFixture(issuer,owner,service){
+  let code;
+  const {registration:r,local}=await prepareVault(issuer,async value=>code=value);
+  assert.ok(service.create(owner,r.id,r.recovery,r.device,r.authority));
+  const bytes=Uint8Array.from(randomBytes(128));
+  const sample=await (await protectedCollection(local,'private')).write('sample',1,bytes);
+  assert.ok(service.putObject(owner,sample));
+  return {r,code,sample,bytes};
+}
+
+async function enrollment({scenario,issuer,owner,service,send,next,readEnvelope,transfer}){
   const session=randomBytes(32).toString('base64url');
   send(scenario,issuer,owner);
   if(scenario==='setup'){
@@ -94,6 +106,7 @@ async function enrollment({scenario,issuer,owner,service,send,next,readEnvelope}
     send('registered');
     const sample={device,namespace:'private',id:'sample',revision:1,envelope:await readEnvelope(),signature:await next()};
     assert.ok(service.putObject(owner,sample));
+    if(transfer)return {r:{id,device,recovery,authority},code,sample,bytes:Buffer.from('initial')};
     const reader=await recoveryReader(issuer,service.info(owner),code,'private');
     assert.equal(new TextDecoder().decode(await reader.read('sample',sample)),'initial');
     reader.close();
@@ -103,14 +116,10 @@ async function enrollment({scenario,issuer,owner,service,send,next,readEnvelope}
     assert.ok(service.recoverDevice(owner,session,{...request,...result}));
     assert.deepEqual(service.devices(owner).map(d=>d.signer),[replacement.publicKey]);
   }else{
-    let code;
-    const {registration:r,local}=await prepareVault(issuer,async value=>code=value);
-    assert.ok(service.create(owner,r.id,r.recovery,r.device,r.authority));
-    const bytes=Uint8Array.from(randomBytes(128));
-    const sample=await (await protectedCollection(local,'private')).write('sample',1,bytes);
-    assert.ok(service.putObject(owner,sample));
+    const {r,code,sample,bytes}=transfer?transfer.fixture:await webFixture(issuer,owner,service);
     send(r.id,code,r.recovery.iv,r.recovery.data,r.authority.signer,r.authority.wrapped.iv,r.authority.wrapped.data);
     const device=await next();
+    assert.ok(device!==r.device,'Recovery must replace the original signer');
     const request=service.prepareRecovery(owner,session,{id:r.id,device});
     assert.ok(request);
     send(request.nonce,request.expires);
@@ -125,9 +134,10 @@ async function enrollment({scenario,issuer,owner,service,send,next,readEnvelope}
   }
 }
 
-async function exercise([executable,...args],scenario){
-  const issuer='https://identity.example.test:8443',owner=randomBytes(32).toString('base64url');
-  const service=openProtectedVault({database:':memory:',issuer});
+const issuer='https://identity.example.test:8443';
+async function exercise([executable,...args],scenario,transfer){
+  const owner=transfer?.owner??randomBytes(32).toString('base64url');
+  const service=transfer?.service??openProtectedVault({database:':memory:',issuer});
   const child=spawn(executable,args,{cwd:build,stdio:['pipe','pipe','inherit'],timeout:30000});
   const exited=once(child,'exit');
   const lines=createInterface({input:child.stdout})[Symbol.asyncIterator]();
@@ -147,9 +157,10 @@ async function exercise([executable,...args],scenario){
       return;
     }
     if(scenario==='setup'||scenario==='recover'){
-      await enrollment({scenario,issuer,owner,service,send,next,readEnvelope});
+      const fixture=await enrollment({scenario,issuer,owner,service,send,next,readEnvelope,transfer});
       child.stdin.end();
       assert.deepEqual(await exited,[0,null]);
+      if(transfer)return fixture;
       console.log(platform+': '+scenario+' verified across the service and WebCrypto.');
       return;
     }
@@ -255,15 +266,33 @@ async function exercise([executable,...args],scenario){
     console.log(platform+': synthetic pairing, persistence, scoped read/write, browser approval, refusal, device transfer and revocation passed.');
   }finally{
     if(child.exitCode===null&&!child.killed)child.kill();
-    service.close();
+    if(!transfer)service.close();
   }
+}
+
+// Start the replacement only after the original process has exited. It gets
+// the recovery code and server envelopes, never the first device's private key.
+async function transferBetween(first,second,label){
+  const service=openProtectedVault({database:':memory:',issuer});
+  const owner=randomBytes(32).toString('base64url');
+  try{
+    const fixture=await exercise(first,'setup',{service,owner});
+    await exercise(second,'recover',{service,owner,fixture});
+    console.log(label+': recovery, original content, session binding, replacement and replay checks passed.');
+  }finally{service.close();}
 }
 
 try{
   compile(process.execPath,['native-text.mjs','--check']);
-  const command=harness();
-  await exercise(command,'host');
-  for(const scenario of ['wrong-approval','logout','ok','recover','setup'])await exercise(command,scenario);
+  if(platform==='cross'){
+    const apple=harness('apple',simulator),android=harness('android',emulator);
+    await transferBetween(apple,android,'iOS to Android');
+    await transferBetween(android,apple,'Android to iOS');
+  }else{
+    const command=harness(platform,simulator);
+    await exercise(command,'host');
+    for(const scenario of ['wrong-approval','logout','ok','recover','setup'])await exercise(command,scenario);
+  }
 }finally{
   try{cleanupTarget?.();}finally{rmSync(build,{recursive:true,force:true});}
 }

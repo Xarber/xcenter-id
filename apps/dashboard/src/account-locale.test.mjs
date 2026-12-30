@@ -185,6 +185,7 @@ test('phone profile, files, friends, admin and mail messages are translated',()=
     'nfReplyDelivered','nfRemoveRequest','nfRemoveRequestTitle','nfRemoveRequestBody','nfRequestRemoved','nfLoadingRequest','nfRefreshRequests',
     'nfNoSupport','nfIncomingEmail','nfAnsweredRequest','nfAccountRequest','nfSupportRequests','nfAllMessages','nfUnread','nfRead','nfFlagged',
     'nfAttachments','nfNewest','nfOldest','nfSender','nfMailDeleted','nfDeletePermanentlyTitle','nfDeleteMailOne','nfDeleteMailOther',
+    'mailShowText','mailShowFormatted','mailLinkFailed','mailMore','mailClear','mailReset','mailSettings',
     'nfToAddress','nfVerifiedSender','nfEditDraft','nfForward','nfUnflag','nfFlag','nfMarkUnread','nfMarkRead','nfMoveToInbox','nfArchive',
     'nfMoveTo','nfDeletePermanently','nfMoveToTrash','nfRemoveFromTrash','nfDownloadAttachment','nfLoadingMessage','nfSendToXCenter',
     'nfFromAddress','nfUsePrimary','nfPlainText','nfFormatMessage','nfFormatHelp','nfAttachFile','nfSaveDraft','nfDraftSaved','nfSentNoCopy',

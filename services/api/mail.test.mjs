@@ -167,6 +167,9 @@ test('inbox routes expose text and attachments to their owner and protect deleti
   const view = await response.json();
   assert.match(view.text,/Message text/);
   assert.equal(view.html,undefined);
+  assert.deepEqual(view.formattedBody,{version:1,blocks:[{kind:'paragraph',runs:[{text:'Message text'}]}]});
+  assert.deepEqual(view.badges,{admin:false,verified:false});
+  assert.doesNotMatch(JSON.stringify(view.formattedBody),/image\.png/);
   assert.equal(view.attachments[0].name,'report.txt');
   assert.equal(view.attachments[0].sha256,createHash('sha256').update('document bytes').digest('hex'));
   assert.deepEqual(await (await fetch(root+'/attachments/0?metadata=1',{headers:reader})).json(),view.attachments[0]);
@@ -178,6 +181,38 @@ test('inbox routes expose text and attachments to their owner and protect deleti
     ...reader,Origin:'https://identity.example.test','X-AuthNJS-Request':'account-consent',
   }})).status,200);
   assert.equal((await fetch(root+'/view',{headers:reader})).status,404);
+});
+
+test('message previews and attachments recheck the session and a deleted message stays deleted',async t=>{
+  const id='12345678-1234-1234-1234-123456789abc';
+  const {message}=await nodemailer.createTransport({streamTransport:true,buffer:true}).sendMail({
+    from:'sender@example.test',to:'reader@example.test',subject:'Private subject',html:'<strong>Private message</strong>',
+    attachments:[{filename:'private.txt',content:'Private attachment'}],
+  });
+  let revoked=false,removed=false,revision=1;
+  const accounts={current:()=>({owner:revoked?'different':'reader'})};
+  const mail={
+    page:()=>({messages:[{id}]}),
+    mailboxRevision:()=>revision,
+    retrieve:owner=>{assert.equal(owner,'reader');revoked=!removed;revision++;return message;},
+    messageState:()=>removed?null:{id},
+  };
+  const server=createServer((req,res)=>void handleInbox(req,res,new URL(req.url,'http://localhost').pathname,accounts,mail));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>new Promise(resolve=>server.close(resolve)));
+  const inbox='http://127.0.0.1:'+server.address().port+'/account/inbox';
+  for(const deleted of [false,true]){
+    removed=deleted;
+    for(const path of [`/${id}/view`,`/${id}/attachments/0`,`/${id}/attachments/0?metadata=1`,'']){
+      revoked=false;
+      const response=await fetch(inbox+path);
+      assert.equal(response.status,!removed?403:path?404:200,path);
+      assert.equal(response.headers.get('cache-control'),'no-store');
+      if(removed&&!path)assert.deepEqual((await response.json()).messages,[]);
+      else assert.doesNotMatch(await response.text(),/private|sender@example/i);
+    }
+  }
 });
 
 test('outgoing formatting escapes markup and attachments use verified bytes', async () => {
@@ -240,10 +275,13 @@ test('dashboard mailbox uses IMAP folders and flags, with account-scoped drafts 
   const [saved,draft]=await request('/drafts',{subject:'Note',text:'**Draft**',formatted:true});
   assert.equal(saved,201);
   assert.equal(mail.imapList('reader','Drafts')[0].flags.includes('\\Draft'),true);
+  assert.equal((await request('?folder=Drafts&filter=unread'))[1].total,0);
+  assert.equal((await request('?folder=Drafts'))[1].folders.find(f=>f.name==='Drafts').unread,0);
   assert.equal((await request('/'+draft.id+'/view'))[1].formatted,true);
   assert.equal((await request('/drafts',{id:draft.id,subject:'Other account'},'POST','other'))[0],409);
   const [updated,revision]=await request('/drafts',{id:draft.id,to:'sender@example.test',subject:'Revised note',text:'Ready'});
   assert.equal(updated,201);
+  assert.equal((await request('?folder=Drafts&filter=read'))[1].messages[0].id,revision.id);
   assert.equal((await request('/'+revision.id+'/view'))[1].toAddress,'sender@example.test');
   assert.equal((await request('/'+draft.id+'/view'))[0],404);
   assert.equal(mail.saveSent('reader',message,revision.id),true);

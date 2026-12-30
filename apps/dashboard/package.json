@@ -1,6 +1,6 @@
 {
   "name": "@authnjs/dashboard",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "main": "index.ts",
   "scripts": {
     "test": "node --test src/*.test.mjs scripts/web-video-receiver.test.mjs scripts/web-audio-session.test.mjs",

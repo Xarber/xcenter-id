@@ -271,12 +271,27 @@ async function exercise(){
     !(await get(db.transaction('tracks').objectStore('tracks').get(owner+'/'+legacy))),'revoked download retained');
   db.close();
   window.fetch=oldFetch;
-  const mailId=crypto.randomUUID();
+  const mailId=crypto.randomUUID(),noticeId=crypto.randomUUID();
+  const {identityDomain}=await import('/service-domains.ts');
+  const noticeFrom='"X-Center ID Security" <security@'+identityDomain+'>';
+  const badgeFlags={verified:1,admin:0};
   const custom='Travel & family';
   window.fetch=async url=>{
     if(url.startsWith('/account/inbox?'))return Response.json({
-      folders:[{name:custom,total:1,unread:1}],messages:[{id:mailId,subject:'A message',received:1,folder:custom,
-        size:33,flags:[],preview:'A local saved summary'}],total:1,nextOffset:null});
+      folders:[{name:custom,total:2,unread:2}],messages:[{id:mailId,subject:'A message',received:1,folder:custom,
+        size:33,flags:[],preview:'A local saved summary'},{id:noticeId,subject:'New app linked',from:noticeFrom,
+        received:2,folder:custom,size:132,flags:[],badges:badgeFlags,preview:'A synthetic notice'}],total:2,nextOffset:null});
+    // Both message shapes have to survive upgrades with no network available.
+    if(url==='/account/inbox/'+mailId+'/view')return Response.json({from:noticeFrom,subject:'A message',
+      text:'A message\r\n\r\nSent before the update.',badges:badgeFlags,attachments:[]});
+    if(url==='/account/inbox/'+noticeId+'/view')return Response.json({from:noticeFrom,subject:'New app linked',
+      sender:{name:'X-Center ID Security',service:'security'},badges:{verified:true,admin:false},attachments:[],
+      text:'Review linked apps',formattedBody:{version:1,blocks:[
+        {kind:'paragraph',runs:[{text:'X-Center ID',bold:true}]},
+        {kind:'heading',runs:[{text:'New app linked'}]},
+        {kind:'action',runs:[{text:'Review linked apps',href:'https://'+identityDomain+'/apps'}]},
+        {kind:'paragraph',runs:[{text:'X-Center ID · Account services'}]},
+      ]}});
     if(url==='/account/contacts')return Response.json({owner,items:Array.from({length:1100},(_,i)=>({
       id:i+'.vcf',title:'Contact '+i,notes:'A'.repeat(1040),
     }))});
@@ -284,10 +299,12 @@ async function exercise(){
     throw Error('unexpected network request');
   };
   await api('inbox?folder='+encodeURIComponent(custom));
+  for(const id of [mailId,noticeId])await api('inbox/'+id+'/view');
   await api('support');
   await api('contacts');
   for(let n=0;n<40;n++){
     if(await storage.readWebDashboardRead(owner,owner+'/screen/support')&&
+      await storage.readWebDashboardRead(owner,owner+'/screen/inbox/'+noticeId+'/view')&&
       await storage.readWebMailbox(owner,'inbox?folder=*'))break;
     await new Promise(resolve=>setTimeout(resolve,20));
   }
@@ -391,6 +408,17 @@ async function coldStart(){
   const session=await api('me');
   const messages=await api('inbox?folder=Travel+%26+family&filter=unread&q=Local');
   if(messages.total!==1||messages.messages[0].subject!=='A message')throw Error('Saved custom mailbox search missing');
+  const {mailPerson,mailContent,mailLink,plainMail}=await import('/assets/mail-reader.ts');
+  const legacy=await api('inbox/'+messages.messages[0].id+'/view');
+  const oldPerson=mailPerson(legacy);
+  if(oldPerson.admin!==false||!oldPerson.verified||!oldPerson.service||oldPerson.name!=='X-Center ID Security'||
+    mailContent(legacy,true).blocks.length||plainMail(legacy,true)!=='Sent before the update.')throw Error('Older message display changed');
+  const [notice]=(await api('inbox?folder=*&q=synthetic')).messages;
+  if(!notice||notice.badges?.verified!==true||notice.badges?.admin!==false)throw Error('Saved sender badges missing');
+  const opened=await api('inbox/'+notice.id+'/view');
+  const {blocks,notice:card}=mailContent(opened,mailPerson(opened).service);
+  if(card?.title!=='New app linked'||blocks.length!==1||blocks[0].kind!=='action'||!mailLink(blocks[0].runs[0].href)?.local)
+    throw Error('Saved formatted message missing');
   const reply=(await api('support')).requests[0];
   if(reply.reply!=='Thanks'||'text' in reply)throw Error('Unsafe or missing support history');
   const picture=new Image();
@@ -410,7 +438,7 @@ async function coldStart(){
 }
 
 const hashes=['sha2.js','_md.js','_u64.js','utils.js'];
-const allowed=[...hashes,'listing-pages','offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','offline-copy-refresh','account-locale.ts','account-alerts.ts','public-artwork.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
+const allowed=[...hashes,'listing-pages','offline-leases','offline-download','offline-download.ts','offline-blob.web','offline-mail-index','offline-mail-index.ts','mail-reader.ts','service-domains.ts','offline-copy-refresh','account-locale.ts','account-alerts.ts','public-artwork.ts','pending-uploads','offline-music.web','web-account','offline-file-index','offline-dashboard-data','saved-preview'];
 const shell=await mkdtemp(join(tmpdir(),'xid-worker-'));
 await mkdir(join(shell,'assets'));
 for(const name of allowed){
@@ -422,7 +450,7 @@ for(const name of allowed){
     await writeFile(join(shell,'assets',name),js.replaceAll('@noble/hashes/sha2.js','./sha2.js'));
   }
 }
-const fixture='<html><head></head><body><script type="module">'+binaryExercise+';const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
+const fixture='<html><head><meta charset="utf-8"></head><body><script type="module">'+binaryExercise+';const send=window.fetch.bind(window);const run=location.pathname==="/files"?('+coldStart+'):('+exercise+');run().then(()=>{if(location.pathname==="/files")return send("/ok")},error=>send("/error",{method:"POST",body:String(error.stack||error)}))</script></body></html>';
 await writeFile(join(shell,'index.html'),fixture);
 execFileSync(process.execPath,[fileURLToPath(new URL('prepare-web.mjs',import.meta.url)),shell]);
 // prepare-web injects the shell ID before hashing the public home page. Serve
@@ -438,6 +466,11 @@ const server=createServer(async(req,res)=>{
   if(name==='files'){
     result.reject(Error('Navigation bypassed installed worker'));
     return res.writeHead(503).end();
+  }
+  // The production worker also verifies the release notes created by prepare-web.
+  if(name==='assets/xid-update.json'){
+    res.setHeader('content-type','application/json');
+    return res.end(await readFile(join(shell,name)));
   }
   if(name==='service-worker.js'||name.startsWith('assets/')&&allowed.includes(name.slice(7))){
     res.setHeader('content-type','text/javascript');

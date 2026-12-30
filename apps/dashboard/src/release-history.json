@@ -1,5 +1,36 @@
 [
   {
+    "version": "1.20.0",
+    "date": "2026-12-30",
+    "revision": "72173f994dcec8c089de8a78a9c44d7c488aad52",
+    "title": "A clearer inbox",
+    "status": "Development",
+    "features": [
+      [
+        "mail",
+        "More room for mail",
+        "Search, filter or compose from a compact toolbar on your phone."
+      ],
+      [
+        "people",
+        "Recognize the sender",
+        "See the sender’s name, address and verified badge together when you open a message."
+      ],
+      [
+        "history",
+        "Formatted messages",
+        "Read headings, lists and links without loading remote images, or switch to plain text."
+      ]
+    ],
+    "fixes": [
+      "X-Center ID notices keep their original card layout without a stray zero.",
+      "Opening unread mail now saves the message for offline reading.",
+      "Saved drafts stay out of unread counts. Editing a draft offline shows one copy, even before it syncs.",
+      "On Android, the last message action stays above the tab bar.",
+      "Opening your profile on mobile no longer triggers a text display warning."
+    ]
+  },
+  {
     "version": "1.19.0",
     "date": "2026-12-30",
     "revision": "7344fcc2038f584075b2303b86a261a4a0b2024f",

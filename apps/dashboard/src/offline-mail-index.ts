@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import {mailTrustFlag} from './mail-reader.ts';
 import type {MailboxResult,MailFolder,MailSummary} from './mail-message.ts';
 
 // One sealed entry. Names of custom folders and search terms never become storage keys.
@@ -30,7 +31,7 @@ function summary(row:MailSummary):MailSummary|null{
     flags:row.flags.filter(f=>['\\Seen','\\Flagged','\\Answered','\\Draft','\\Deleted'].includes(f)).slice(0,5),
     subject:short(row.subject,512),from:short(row.from,512),to:short(row.to,512),preview:short(row.preview,512),
     hasAttachments:row.hasAttachments===true,
-    ...(row.badges?{badges:{verified:row.badges.verified===true,admin:row.badges.admin===true}}:{})};
+    ...(row.badges?{badges:{verified:mailTrustFlag(row.badges.verified),admin:mailTrustFlag(row.badges.admin)}}:{})};
 }
 
 // Most recently visited pages win. A complete unfiltered page replaces that

@@ -6,6 +6,7 @@ export type PrimaryTab = typeof primaryTabIds[number];
 export type NativeDetail =
   | { kind: 'contact' | 'contact-edit'; id: string }
   | { kind: 'developer-profile' | 'developer-register' | 'profile-edit' | 'profile-username' | 'profile-email' | 'profile-visibility' | 'admin-usernames' | 'admin-volumes' }
+  | { kind: 'mail-settings' }
   | { kind: 'device-review'; review: DeviceReview }
   | { kind: 'admin-app'; id: string; owner?: string }
   | { kind: 'developer-app' | 'developer-config' | 'admin-support' | 'mail-message' | 'friend-source'; id: string }
@@ -34,6 +35,7 @@ export const nativeDetailTitles: Record<NativeDetail['kind'], string> = {
   'service-files': 'Service storage',
   'service-collection': 'Collection',
   'mail-message': 'Message',
+  'mail-settings': 'Addresses and limits',
 };
 
 export type NativeRoute<Page extends string=string> = {page:Page;permissionClient:string;backupClient?:string;detail?:NativeDetail};
