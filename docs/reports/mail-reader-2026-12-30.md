@@ -27,3 +27,13 @@ The final local source checks cover the reader through `72173f9` and the localiz
 - **Scope.** The final source runs passed TypeScript, 321 dashboard tests, 426 API tests with the one optional HEVC skip, generated changelog comparison and 16 UADS declarations and references. All previews used local synthetic accounts. Native checks ran in development hosts. The Mail changes still require layout approval before integration and signed delivery.
 
 Sample captures were shown in chat before publication. No personal inbox was inspected, no outgoing mail was sent and no physical-device or packaged Mail acceptance is claimed. The installed 1.19.0 and subsequent OTA checks are tracked [separately](production-76-2026-12-30.md). These focused checks do not establish complete accessibility, delivery or security coverage.
+
+## Existing messages and rollback
+
+On 30 December, a disposable fixture used the mail generator, keyed store and loopback inbox routes from the deployed source `33c2451`. The real application stored five synthetic messages. The session was simulated. Production data and keys were never used.
+
+1. Opening the linked-app message on 1.19.0 returned an HTML-presence flag, a plain text body and the numeric badge values 1 and 0. No formatted body reached the app.
+2. The 1.20.0 source reopened the same files after a clean close. The actual API result passed through the dashboard sender and content functions. The authenticated link, permission change, unlink and support messages produced cards. An otherwise identical linked-app message stored without delivery trust received ordinary formatting. The action and destination were intact.
+3. A final reopen with 1.19.0 could still read all five originals. Across all three passes, each original message matched its initial bytes and SHA-256, a different account received 404 for every identifier, and the keyed store had no visible SQLite header or test subject. The temporary directory and keys were discarded.
+
+There is no need to resend or rewrite existing messages. A previously saved text-only copy can use the card once reopened online against the matching API. This fixture covers local forward and backward reading, not the production cutover. The release plan requires the matching web and API deployment. The only API package and lock changes declare the already installed htmlparser2 10.1.0 directly. The resolved package graph was unchanged.
