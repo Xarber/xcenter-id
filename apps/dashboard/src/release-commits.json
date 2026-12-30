@@ -1,4 +1,124 @@
 {
+  "1.19.0": {
+    "revision": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
+    "commits": [
+      {
+        "id": "27fd60ee66966f85ef03c270691966b89f9b6a62",
+        "title": "chore(release): prepare X-Center ID 1.18.0 build 75 for testing",
+        "detail": "Changed areas: CHANGELOG.md, apps/dashboard, apps/desktop, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "bb20665acddee0c509ecedfa897cb5b0e976220f",
+        "title": "docs(release): record build 75 delivery and production checks",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "d2751438a567b100fa4c4c8faaf413b80cb7dd7e",
+        "title": "test(protection): run trusted-device checks on named iOS and Android simulators",
+        "detail": "Changed areas: docs/TESTING.md, packages/protected-storage."
+      },
+      {
+        "id": "e0a710fa33c266318f022271c11f348afd23387d",
+        "title": "test(offline): restore browser fixtures and isolate macOS viewer checks",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "5acbeafb7fbc75067638f0e3429eb5b93e685150",
+        "title": "fix(android): restore file rows and private offline writes",
+        "detail": "Resolve the OS-provided storage parent before checking child paths. Create pending files through Expo Directory, and preserve a single native layout child for the Android drop target. Verified cold start, queued edits, account isolation and expiry on synthetic accounts."
+      },
+      {
+        "id": "4288e26bb147167c1b250de71987d304861b1322",
+        "title": "docs(qa): record offline, update and protection checks for build 75",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/INDEX.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "795ce129b70c77458160655541c2b36ad1d12741",
+        "title": "fix(ota): bind local and hosted builds to verified managed Expo runtimes",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/RELEASES.md, docs/TASKS_ARCHIVE.md."
+      },
+      {
+        "id": "95211d1a71b7af71d23153bcf88644e6323d9469",
+        "title": "feat(ota): check compatible mobile updates on reconnect and expose signed release details",
+        "detail": "Changed areas: apps/dashboard, docs/RELEASES.md, services/api."
+      },
+      {
+        "id": "17fce7be770248a5553b1e4033a65cfc6e7f9c86",
+        "title": "feat(ota): preview and approve signed desktop updates without interrupting work",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/RELEASES.md."
+      },
+      {
+        "id": "e12a02c58150dab41e01c75a47a5a5f494475107",
+        "title": "feat(storage): seal service exports and pin application encryption libraries",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/HOSTED_DATA.md, docs/TASKS_ARCHIVE.md, services/api, skills/integrate-xcenter-id."
+      },
+      {
+        "id": "d4c06f4a7b7ea1f569891e8aa67a7e86ee47eff2",
+        "title": "feat(storage): require application encryption for all persistent databases and backups",
+        "detail": "Changed areas: deploy/xcenter, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, docs/INDEX.md, docs/SECURITY.md, docs/TASKS_ARCHIVE.md and 3 more."
+      },
+      {
+        "id": "827f84ac4523f5aae274c653ba06939aa96c9a1a",
+        "title": "fix(deps): patch desktop packaging and Expo fingerprint dependencies",
+        "detail": "Changed areas: apps/dashboard, apps/desktop, docs/reports."
+      },
+      {
+        "id": "9ed0cf61fdabefe4a060ce570d7c2836fc2aab7a",
+        "title": "test(ota): require matching release notes in the offline export",
+        "detail": "Changed areas: apps/dashboard."
+      },
+      {
+        "id": "ea44a785c7abdf9a0ba22791f402cb2976369dc4",
+        "title": "fix(storage): separate archive protection from recovery credentials and data",
+        "detail": "Changed areas: deploy/xcenter, docs/operations, docs/reports, services/api."
+      },
+      {
+        "id": "8c4775d9ec30ecd96deac9bbab0c800ba4a18d19",
+        "title": "fix(storage): let the encrypted driver initialize standalone API stores",
+        "detail": "Changed areas: docs/reports, services/api."
+      },
+      {
+        "id": "14b0f378c239b8ecb051691ef060e5fc9b360c70",
+        "title": "fix(offline): preserve eligible readers and refresh saved copies after edits",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "6d3f596d9aaab8f9fb9ae1326a034a2a87c6815c",
+        "title": "feat(protection): bind trusted device screens to confirmed native sessions",
+        "detail": "Changed areas: .github/workflows, apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "2a351bdd60c1ef84caa3e3b99c54e831d05fcc92",
+        "title": "fix(protection): verify native translations from the shipped modules",
+        "detail": "Changed areas: .github/workflows, packages/protected-storage."
+      },
+      {
+        "id": "34b65ac5dce20c9a532a3258120cf3ed2c1e81e1",
+        "title": "docs(storage): record production encryption cutover and recovery evidence",
+        "detail": "Changed areas: docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "3fd6b3e56ae73905fda18325a0576b9dca4b4e6b",
+        "title": "feat(protection): verify private file copies across trusted device recovery",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/ADVANCED_DATA_PROTECTION.md, packages/protected-storage, services/api."
+      },
+      {
+        "id": "32a9347c78ca4f33279beaf9571997fd54f59703",
+        "title": "fix(release): recognize Android scheme labels while pinning one certificate",
+        "detail": "Changed areas: docs/RELEASES.md, scripts/nightly-distribution.py, scripts/nightly-distribution.test.py."
+      },
+      {
+        "id": "b229d399abcab44d95237c92ebe328f42fb77fa0",
+        "title": "fix(offline): preserve saved text across transport failures and replay",
+        "detail": "Changed areas: apps/dashboard, docs/ACTIVE_TASKS.md, docs/TASKS_ARCHIVE.md, docs/reports."
+      },
+      {
+        "id": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
+        "title": "fix(protection): release the Expo presenter when its module is retired",
+        "detail": "Changed areas: apps/dashboard."
+      }
+    ]
+  },
   "1.18.0": {
     "revision": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
     "commits": [

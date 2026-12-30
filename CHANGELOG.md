@@ -3,6 +3,20 @@
 This archive covers the original service and the X-Center ID rewrite. Earlier entries reconstruct source milestones. Development entries identify unreleased work. There are no published GitHub releases in this history.
 Deployment and native build evidence are recorded in [release documentation](docs/RELEASES.md).
 
+## 1.19.0 · 2026-12-30
+
+Development
+
+### Updates, privacy and offline reading
+
+- **Check for updates**. See what changed and choose when to restart for a compatible update.
+- **Encrypted service downloads**. App owners need a separate recovery key to read records and files downloaded from service storage.
+- **Keep reading offline**. Stay in a downloaded file when the connection drops or comes back.
+
+### Fixes & Improvements
+
+- Android opens saved files more reliably. Edits to downloaded notes sync after an interrupted save. X-Center ID now encrypts database indexes and server backups alongside your data.
+
 ## 1.18.0 · 2026-12-29
 
 Development

@@ -1,5 +1,32 @@
 [
   {
+    "version": "1.19.0",
+    "date": "2026-12-30",
+    "revision": "a775637bb0f742b5f322946e5ba7842cb4fdf1a2",
+    "title": "Updates, privacy and offline reading",
+    "status": "Development",
+    "features": [
+      [
+        "desktop",
+        "Check for updates",
+        "See what changed and choose when to restart for a compatible update."
+      ],
+      [
+        "lock",
+        "Encrypted service downloads",
+        "App owners need a separate recovery key to read records and files downloaded from service storage."
+      ],
+      [
+        "storage",
+        "Keep reading offline",
+        "Stay in a downloaded file when the connection drops or comes back."
+      ]
+    ],
+    "fixes": [
+      "Android opens saved files more reliably. Edits to downloaded notes sync after an interrupted save. X-Center ID now encrypts database indexes and server backups alongside your data."
+    ]
+  },
+  {
     "version": "1.18.0",
     "date": "2026-12-29",
     "revision": "6733a858e27d4a5ed196f40eb7ac38f02097be62",
