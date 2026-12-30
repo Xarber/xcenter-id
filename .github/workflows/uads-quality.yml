@@ -137,6 +137,7 @@ jobs:
           python3 apps/dashboard/scripts/verify-mobile-artifact.test.py
           bash -n scripts/publish-nightly.sh
           bash -n scripts/plan-production-deployment.sh
+          bash -n scripts/verify-apple-binary.sh
           bash -n deploy/xcenter/production-readiness.sh
           bash -n deploy/xcenter/fetch-mobile-candidate.sh
           node --check scripts/verify-production-dashboard.mjs
@@ -157,6 +158,21 @@ jobs:
           sparse-checkout: |
             apps/desktop
             apps/dashboard/modules/xid-protection/ios/Host
+            scripts
+      - name: Check both Apple architecture targets and reject mismatched slices
+        working-directory: .
+        shell: bash
+        run: |
+          set -euo pipefail
+          for pair in arm64:x86_64 x86_64:arm64; do
+            binary="$RUNNER_TEMP/Release target ${pair%:*}.o"
+            echo 'int check(void) { return 0; }' | xcrun clang -arch "${pair%:*}" -x c -c - -o "$binary"
+            bash scripts/verify-apple-binary.sh "$binary" "${pair%:*}"
+            if bash scripts/verify-apple-binary.sh "$binary" "${pair#*:}"; then
+              echo 'Wrong architecture accepted.' >&2
+              exit 1
+            fi
+          done
       - name: Check signed-host source on Apple targets
         working-directory: .
         run: |

@@ -324,7 +324,7 @@ jobs:
             arch=arm64
             if [[ "${{ matrix.artifact }}" == mac-x64 ]]; then arch=x86_64; fi
             executable=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${bundles[0]}/Contents/Info.plist")
-            xcrun lipo -verify_arch "$arch" "${bundles[0]}/Contents/MacOS/$executable"
+            bash "$GITHUB_WORKSPACE/scripts/verify-apple-binary.sh" "${bundles[0]}/Contents/MacOS/$executable" "$arch"
             codesign --verify --deep --strict "${bundles[0]}"
           fi
           if command -v shasum >/dev/null; then shasum -a 256 "${packages[@]}" > SHA256SUMS; else sha256sum "${packages[@]}" > SHA256SUMS; fi
