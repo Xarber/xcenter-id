@@ -17,12 +17,14 @@ class XIDFileDropModule : Module() {
   private fun offlineDirectory(owner: String): File {
     require(owner.matches(Regex("[a-f0-9-]{36}")))
     val context = requireNotNull(appContext.reactContext)
-    val root = File(context.noBackupFilesDir, "xcenter-offline")
+    // Android may alias the app data directory. Resolve only the OS-owned
+    // parent, then reject links beneath it before creating any children.
+    val root = File(context.noBackupFilesDir.canonicalFile, "xcenter-offline")
     val directory = File(root, owner)
-    if (!directory.exists()) require(directory.mkdirs())
-    val canonical = directory.canonicalFile
-    require(canonical.isDirectory && canonical == directory.absoluteFile)
-    return canonical
+    require(root.canonicalFile == root && directory.canonicalFile == directory)
+    if (!directory.isDirectory) directory.mkdirs() // Concurrent readers can create it first.
+    require(directory.isDirectory && directory.canonicalFile == directory)
+    return directory
   }
 
   override fun definition() = ModuleDefinition {

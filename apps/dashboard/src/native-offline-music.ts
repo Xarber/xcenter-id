@@ -38,6 +38,10 @@ async function directory(owner:string){
   return new Directory(await module.offlineDirectory(owner));
 }
 
+// Expo checks a new File's permissions before it exists on Android. Create
+// through the writable private directory, keeping the rename on the same volume.
+const pendingFile=(root:Directory)=>root.createFile('pending-'+randomUUID(),null);
+
 const nativeCacheKey=(token:string,path:string)=>credentialHash('offline:'+token+':'+path)
   .then(hash=>hash.slice(0,36)+'.json');
 
@@ -51,10 +55,9 @@ async function snapshotKey(owner:string,token:string,path:string){
 export async function saveNativeDashboardRead(owner:string,token:string,path:string,value:unknown){
   const serialized=JSON.stringify(value);
   if(serialized?.length>listingPageChars&&isDirectoryListing(path)){
-    const temporary=new File(await directory(owner),'pending-'+randomUUID());
     const key=await snapshotKey(owner,token,path);
+    const temporary=pendingFile(await directory(owner));
     try{
-      temporary.create();
       const writer=temporary.open();
       try{
         await writeListing(writer,serialized,randomUUID(),async (page,additionalData)=>
@@ -74,9 +77,8 @@ export async function saveNativeDashboardRead(owner:string,token:string,path:str
   if((rendition||edits)&&(!bytes.length||bytes.length>maxPreviewBytes))throw new Error('Offline rendition exceeds storage limit.');
   const root=await directory(owner);
   const target=await nativeCacheKey(token,path);
-  const temporary=new File(root,'pending-'+randomUUID());
+  const temporary=pendingFile(root);
   try{
-    temporary.create();
     const sealed=await aesEncryptAsync(bytes,await snapshotKey(owner,token,path));
     await temporary.write('xid1:'+await sealed.combined('base64'));
     await bridge()!.commitOfflineFile!(owner,temporary.name,target);
@@ -183,9 +185,8 @@ function catalogAccess(key:CatalogKey):CatalogAccess{
 }
 
 async function replaceDescriptor(root:Directory,track:DeviceOfflineTrack,access:CatalogAccess){
-  const temp=new File(root,'pending-'+randomUUID());
+  const temp=pendingFile(root);
   try{
-    temp.create();
     await temp.write(await encodeDescriptor(track,track.owner,access));
     await bridge()!.commitOfflineFile!(track.owner,temp.name,track.id+'.json');
   }finally{if(temp.exists)temp.delete();}
@@ -365,8 +366,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(!response.ok||!response.body||!suffix||response.url&&!response.url.startsWith(accountHost+'/account/files/')){
       throw new Error('Could not download this file.');
     }
-    media=new File(root,'pending-'+randomUUID());
-    media.create();
+    media=pendingFile(root);
     const writer=media.open();
     let received:number,checksum:string;
     try{
@@ -389,8 +389,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
     if(typeof audio?.artwork==='string'&&audio.artwork.length<=352000&&/^[A-Za-z0-9+/]+={0,2}$/.test(audio.artwork)){
       const content=Uint8Array.from(atob(audio.artwork),char=>char.charCodeAt(0));
       if(content[0]===0xff&&content[1]===0xd8&&content.at(-2)===0xff&&content.at(-1)===0xd9){
-        art=new File(root,'pending-'+randomUUID());
-        art.create();
+        art=pendingFile(root);
         await art.write(content);
         track.artwork=id+'-'+checksum+'.jpg';
       }
@@ -422,8 +421,7 @@ export async function downloadNativeTrack(owner:string,token:string,folder:strin
           .then(()=>{track.rendered=true;track.previewBytes=previewBytes;}).catch(()=>{});
       }
     }
-    descriptor=new File(root,'pending-'+randomUUID());
-    descriptor.create();
+    descriptor=pendingFile(root);
     await descriptor.write(await encodeDescriptor(track,owner,catalogAccess(deviceKey)));
     const commit=bridge()?.commitOfflineFile;
     if(!commit)throw new Error('Offline music requires a compatible installed dashboard.');

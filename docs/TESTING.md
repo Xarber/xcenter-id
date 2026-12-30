@@ -147,6 +147,17 @@ These are protocol and signing checks. Separate device acceptance must cover the
 
 After verifying a local signed export, run `node services/api/scripts/measure-dashboard-entry.mjs /path/to/release/web`. It serves only that public directory over a temporary loopback port. It compares decompressed content with local files, then checks repeated and conditional requests for eight public routes at concurrency 1, 32 and 128. It counts HTTP body bytes, excluding headers, TLS and unrelated assets. Repeat on the same export with the same runtime for comparisons. This is a local server benchmark, not a browser rendering measurement. Run `node --test services/api/dashboard-assets.test.mjs` to check cache lifetimes, replacement, symlink rejection, revision freshness and validators.
 
+### Mobile offline files and reconnect
+
+Use two disposable accounts with distinct folders, an ordinary album, a secure folder, a note and a reminder. Use an isolated test API and a test client. Keep deployment credentials and customer records out of the setup. Check an in-place update and a clean install separately.
+
+1. On Android 16 open Files with drag and drop enabled. Verify the header, folder rows and file actions appear below the toolbar and can be tapped. Test an OS-aliased app data directory. Creating the first offline copy and opening Calendar must both work without a storage error.
+2. Visit Files, Mail, Contacts and Calendar online. Keep one photo and a text note. Disconnect the API, terminate and relaunch. Check that the signed-in UI returns, only retained files open and protected folders are absent. Switch accounts offline and verify the two file trees remain separate.
+3. While offline, edit the saved note, check the reminder and queue a photo from the picker. Restart again. Verify pending state, reconnect, then compare the account, destination, content digest and write count at the test API. Relaunch once more and check for duplicate writes.
+4. With a short test session, open a retained note offline. Wait past expiry. Its contents should disappear and remain inaccessible on relaunch. Never extend a real session or change the device clock for this check.
+
+Record whether the client used a bundled release or a development host with a loopback connection. Rechecking access can dismiss the file preview on reconnect. Check the restored folder and saved edit separately.
+
 ### Temporary storage and concurrent writes
 
 Run `node scripts/check-offline-browser.mjs` from the dashboard with an installed Chrome. The isolated test makes IndexedDB reject Blob writes, checks a three-file save and offline readback, simulates a failed replacement, and asserts that oversized fallback files never request their body. Then it exercises normal Blob storage, including a 33 MiB download. Also check a fresh persistent and temporary WebKit store. Confirm a denied key store never results in a plaintext copy.
