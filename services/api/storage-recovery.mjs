@@ -11,16 +11,24 @@ import {storageKey} from './secure-database.mjs';
 import {exportIdentity,encryptedStream} from './sealed-stream.mjs';
 import {Decrypter} from 'age-encryption';
 
-async function identity(){
+// Only the key escrow and the input to an explicit legacy conversion
+// use the identity configuration. A data volume containing a copy of that
+// configuration must not suffice to open a live backup.
+async function identity(escrow=false){
+  if(!escrow){
+    const key=storageKey();
+    try{return await exportIdentity(key,'archive','state');}finally{key.fill(0);}
+  }
   const profile=configuredProfileKey(JSON.parse(readFileSync(process.env.AUTHNJS_OIDC_CONFIG,'utf8')));
   try{return await exportIdentity(profile,'archive','state');}finally{profile.fill(0);}
 }
 const check=value=>{if(!value)throw Error('Invalid recovery operation.');};
 
-async function sealFile(identity,path,output){
+async function sealFile(identity,path,output,previous){
   const input=path==='-'?null:lstatSync(path);
   check((!input||input.isFile()&&input.nlink===1)&&!lstatSync(output,{throwIfNoEntry:false}));
-  const source=input?createReadStream(path):process.stdin;
+  check(!previous||input);
+  const source=previous?await openFile(previous,path):input?createReadStream(path):process.stdin;
   const hash=createHash('sha256');
   async function* verified(){
     for await(const part of source){hash.update(part);yield part;}
@@ -49,7 +57,7 @@ process.umask(0o077);
 try{
   const [mode,input,output,...extra]=process.argv.slice(2);
   check(!extra.length&&input&&output);
-  const id=await identity();
+  const id=await identity(mode==='wrap-key'||mode==='restore-key');
   if(mode==='verify-archive'){
     check(/^[0-9a-f]{64}$/.test(output));
     const hash=createHash('sha256');
@@ -57,6 +65,8 @@ try{
     check(hash.digest('hex')===output);
   }else if(mode==='seal'){
     await sealFile(id,input,output);
+  }else if(mode==='convert-archive'){
+    await sealFile(id,input,output,await identity(true));
   }else if(mode==='wrap-key'){
     check(input===process.env.XID_STORAGE_KEY_FILE);
     storageKey().fill(0);

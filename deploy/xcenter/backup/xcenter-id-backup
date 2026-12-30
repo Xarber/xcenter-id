@@ -217,7 +217,12 @@ output="$stage/snapshot"
 # Only the deployment's encrypted adapter may read production state.
 # Fail closed on low space or runtime errors. The host sqlite3 fallback
 # cannot read these pages and may never produce a plaintext snapshot.
-key=/srv/xcenter/secrets/xcenter-id-public/xid-storage.key
+key=/etc/xcenter-id/storage/xid-storage.key
+key_mount="$(docker inspect \
+  --format '{{range .Mounts}}{{if eq .Destination "/storage.key"}}{{.Source}}|{{.RW}}{{end}}{{end}}' "$container")"
+test "$key_mount" = "$key|false" && test "$(realpath "$key")" = "$key" &&
+  test "$(stat -c '%d' "$key")" != "$(stat -c '%d' "$state")" ||
+  fail "Live service must use the separate application key mount."
 test -f "$key" && test ! -L "$key" &&
   test "$(stat -c '%u:%a:%s:%h' "$key")" = 1000:400:32:1 ||
   fail "Application encryption key unavailable."

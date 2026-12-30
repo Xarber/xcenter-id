@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {test} from 'node:test';
+import {encryptedStream,exportIdentity} from './sealed-stream.mjs';
 import assert from 'node:assert/strict';
 import {DatabaseSync as Plain} from 'node:sqlite';
 import {createHash,randomBytes} from 'node:crypto';
@@ -136,10 +137,11 @@ test('migration accepts complete stopped sets only and verifies opaque, exact co
   }
 });
 
-test('wrapped storage key and historical archives round trip with separate operator configuration',t=>{
+test('wrapped storage key and historical archives round trip with separate operator configuration',async t=>{
   const p=setup(t);
   const oidc=p('oidc.json');
-  writeFileSync(oidc,JSON.stringify({profileKey:randomBytes(32).toString('hex')}));
+  const profile=randomBytes(32);
+  writeFileSync(oidc,JSON.stringify({profileKey:profile.toString('hex')}));
   const run=(mode,source,target,expected=true,input)=>{
     const call=spawnSync(process.execPath,[fileURLToPath(new URL('./storage-recovery.mjs',import.meta.url)),mode,source,target],{
       env:{...process.env,AUTHNJS_OIDC_CONFIG:oidc},encoding:'utf8',input
@@ -157,12 +159,19 @@ test('wrapped storage key and historical archives round trip with separate opera
   run('seal','-',p('stream.age'),true,readFileSync(p('old')));
   run('verify-archive',p('stream.age'),digest(p('old')));
   run('verify-archive',p('stream.age'),digest(p('new-key')),false);
+  const previous=await encryptedStream(await exportIdentity(profile,'archive','state'),[readFileSync(p('old'))]);
+  writeFileSync(p('prior.age'),new Uint8Array(await new Response(previous).arrayBuffer()));
+  run('verify-archive',p('prior.age'),digest(p('old')),false);
+  run('convert-archive',p('prior.age'),p('converted.age'));
+  run('convert-archive',p('old.age'),p('invalid.age'),false);
+  run('verify-archive',p('converted.age'),digest(p('old')));
   const bytes=readFileSync(p('stream.age'));
   writeFileSync(p('short.age'),bytes.subarray(0,-1));
   run('restore-archive',p('short.age'),p('untrusted'),false);
   assert.equal(existsSync(p('untrusted')),false);
   assert.equal(readFileSync(p('old.age')).includes(value),false);
   writeFileSync(oidc,JSON.stringify({profileKey:randomBytes(32).toString('hex')}));
+  run('verify-archive',p('converted.age'),digest(p('old')));
   run('restore-key',p('key.age'),p('other'),false);
   assert.equal(existsSync(p('other')),false);
 });
