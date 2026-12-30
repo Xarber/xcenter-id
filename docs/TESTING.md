@@ -127,7 +127,7 @@ For a real iPhone acceptance check, start with an empty calendar, let the accoun
 
 ### Native protection checks in installer jobs
 
-The device job runs `node packages/protected-storage/checks/interop.mjs apple` on a clean checkout before any API packages are installed. Keep the host transport and the bounded request reader in `services/api/request-json.mjs` independent of the full server import graph. The API job imports both native fixture entry points before `npm ci`. The server re-exports the same reader and uses the same error class, body limits and status codes. Run `node --test services/api/request-json.test.mjs` after installing the locked API dependencies to check parity. On an available Apple toolchain, exercise the actual Swift harness in a clean source archive.
+The iOS device job installs the locked API runtime dependencies and then runs `node packages/protected-storage/checks/interop.mjs apple`. Opening even a disposable database requires the application's SQLite driver. The source quality job separately checks that both fixture entry points can be imported before `npm ci`. Keep the host transport and the bounded request reader in `services/api/request-json.mjs` independent of the full server import graph. The server re-exports the same reader and uses the same error class, body limits and status codes. Run `node --test services/api/request-json.test.mjs` after installing the locked API dependencies to check parity.
 
 ### Protection checks on disposable simulators
 
@@ -137,7 +137,10 @@ The same six scenarios can run inside an already booted iOS simulator or Android
 node packages/protected-storage/checks/interop.mjs apple --simulator "$IOS_UDID"
 node packages/protected-storage/checks/interop.mjs apple --simulator "$IOS_UDID" --signer
 node packages/protected-storage/checks/interop.mjs android --simulator "$ANDROID_SERIAL"
+node packages/protected-storage/checks/interop.mjs cross --simulator "$IOS_UDID" --emulator "$ANDROID_SERIAL"
 ```
+
+The last command requires both disposable targets to be booted. It enrolls the iOS client, writes a synthetic private record and exits that process. Android restores the record through a fresh device signer. A second account exercises the reverse direction. Both tests compare the content digest, reject another session and reject reuse of the approval. Only temporary test pipes carry the recovery code. Each target has its own in-memory key store.
 
 The Apple checks target iOS 18 or later. The second runs the app's Apple signing implementation with the simulator's signing service. The fixture store stays in memory. An unavailable signer fails the check. The Android command uses Java 17 and the installed SDK at `ANDROID_HOME`, platform 36, Build Tools 37.0.0 and an API 36 or newer emulator. Use an `emulator-<port>` serial and the corresponding `ADB_SERVER_SOCKET` if using a private ADB server. The harness requires an emulator property before staging test code and removes its unique temporary directory on exit.
 

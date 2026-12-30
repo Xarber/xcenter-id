@@ -10198,3 +10198,5 @@ Basic encryption must always be enabled for every data kind, independently of cl
 **AUTHN-387 · 30 December 2026.** [iOS continuity](reports/continuity-2026-12-30.md#mid-save-outage-and-reconnect-on-ios) includes the interrupted save and a second offline edit. Separate installed release and update checks remain on the active ledger.
 
 **AUTHN-387 / 390 / 391 · 30 December 2026.** [Android cold start, edit replay and mobile sign-in](reports/continuity-2026-12-30.md#android-cold-start-and-edit-replay) exercised the approved layouts and a cross-device QR approval on isolated clients. Release evidence is tracked in the active queue.
+
+**AUTHN-387 · 30 December 2026.** [Cross-platform protected recovery](reports/continuity-2026-12-30.md#native-to-native-recovery) passed with native simulator and emulator processes in both directions. The original build failed Apple executable validation. The new validation passed on the hosted Mac, PR 26 merged and the replacement started at `33c2451`. Retain the compatible encrypted fallback during release verification.
