@@ -87,10 +87,11 @@ public final class XIDProtectionModule: Module {
         AsyncFunction("challenge") { () -> String in
             try self.presentation.begin()
         }
-        AsyncFunction("present") { (promise: Promise) in
+        AsyncFunction("present") { [weak self] (promise: Promise) in
+            guard let self else { promise.resolve(false); return }
             do {
                 let channel = try self.presentation.redeem()
-                DispatchQueue.main.async { [weak self] in
+                DispatchQueue.main.async { [weak self = self] in
                     guard let self else { channel.close(); promise.resolve(false); return }
                     do {
                         try self.presentation.present(channel, from: self.appContext?.utilities?.currentViewController())
