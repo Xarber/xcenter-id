@@ -47,6 +47,17 @@ class NightlyTests(unittest.TestCase):
         self.assertEqual(current["android"]["minimumSdk"], 24)
         self.assertEqual(current["ios"]["minimumOS"], "16.0")
 
+    def test_build_tools_37_and_strict_single_certificate(self):
+        for scheme in ("V3.0", "V3.1"):
+            self.signer = f"{scheme} Signer: certificate SHA-256 digest: {nightly.ANDROID_SIGNER}\n"
+            self.assertEqual(self.inspect()["android"]["signerSha256"], nightly.ANDROID_SIGNER)
+        good = self.signer
+        for line in ("", good + good, good + "Signer #2 certificate SHA-256 digest: " + "1" * 64,
+                     good.replace(nightly.ANDROID_SIGNER, "0" * 64), good.replace("V3.1", "UNKNOWN")):
+            self.signer = line
+            with self.assertRaisesRegex(ValueError, "signing identity"):
+                self.inspect()
+
     def test_wrong_signer_and_simulator_refused(self):
         original_signer = self.signer
         self.signer = "Signer #1 certificate SHA-256 digest: " + "b" * 64
