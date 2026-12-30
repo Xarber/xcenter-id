@@ -41,3 +41,42 @@ test('a copy that keeps failing is given up after three syncs; a busy device def
   for(let sync=0;sync<5;sync++)await refreshStaleCopies('q',async()=>[copy('z','a')],async()=>{attempts++;throw new Error('quota');},()=>true);
   assert.equal(attempts,3);
 });
+
+test('fresh online saves wake only their own copy worker and never lose a newer digest',async()=>{
+  const {watchChangedCopies}=await import('./offline-copy-refresh.ts');
+  const owner='immediate',kept=[copy('same-file','a')];
+  let other=0,refreshes=0;
+  const mark=sha256=>markChangedCopies(owner,{folder,files:[{id:'same-file',sha256}]},kept);
+  const completed=Promise.withResolvers();
+  const offOther=watchChangedCopies('other',async()=>{other++;});
+  const off=watchChangedCopies(owner,async()=>{
+    await refreshStaleCopies(owner,async()=>kept,async()=>{
+      refreshes++;
+      if(refreshes===1){
+        mark('c');
+        await new Promise(resolve=>setTimeout(resolve,115));
+        kept[0].sha256='b';
+      }else completed.resolve();
+    },()=>true);
+  });
+  const timer=setTimeout(()=>completed.reject(Error('Missed a saved copy refresh.')),1800);
+  try{
+    mark('b');mark('b');
+    await completed.promise;
+    assert.equal(refreshes,2);
+    assert.equal(other,0);
+    mark('d');
+  }finally{clearTimeout(timer);off();offOther();}
+  await new Promise(resolve=>setTimeout(resolve,100));
+  assert.equal(refreshes,2);
+});
+
+test('stale requests recheck the catalog and owner before downloading',async()=>{
+  const kept=[copy('x','a')];
+  const mark=()=>markChangedCopies('refreshed',{folder,files:[{id:'x',sha256:'b'}]},kept);
+  mark();
+  let called=0;
+  assert.equal(await refreshStaleCopies('refreshed',async()=>kept,async()=>called++,()=>false),0);
+  assert.equal(await refreshStaleCopies('refreshed',async()=>[copy('x','b')],async()=>called++,()=>true),0);
+  assert.equal(called,0);
+});

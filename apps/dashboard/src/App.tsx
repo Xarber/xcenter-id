@@ -10,7 +10,7 @@ import {flushReminders} from './pending-reminders';
 import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
-import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
+import {markStaleCopies,refreshStaleCopies,watchChangedCopies} from './offline-copy-refresh';
 import TrackedItems from './TrackedItems';
 import AccountNotifications from './AccountNotifications';
 import {notificationPath} from './account-alerts';
@@ -677,14 +677,20 @@ function NativeAccount() {
       if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setError(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setError(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      await refreshDownloads();
+    }
+    const abort=new AbortController();
+    const refreshDownloads=async()=>{
+      if(!live)return;
       const device=await import('./native-offline-music');
       await refreshStaleCopies(owner,()=>device.nativeOfflineTracks(owner,token),
-        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music'),
+        copy=>device.downloadNativeTrack(owner,token,copy.folder,copy.id,false,()=>{},!!copy.favorite,copy.storage??'music',abort),
         ()=>live&&activeRef.current===token,()=>device.nativeDownloadRunning(owner));
-    }
+    };
+    const unsubscribe=watchChangedCopies(owner,refreshDownloads);
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
-    return ()=>{live=false;clearInterval(timer);};
+    return ()=>{live=false;unsubscribe();abort.abort();clearInterval(timer);};
   },[token,account?.id,offline,locked]);
   async function openOffline(value:string,preloaded?:Awaited<ReturnType<typeof savedAccount>>){
     if(activeRef.current!==value)return;
@@ -1139,7 +1145,7 @@ function NativeAccount() {
         selected:{tabBarItemIconColor:colors.accent,tabBarItemTitleFontColor:colors.accent},
       }}}
     >{id==='files'&&account&&token
-      ?<NativeFileStack
+      ?<NativeFileStack key={account.id}
       offline={!!offline}
       active={selectedTab==='files'}
       onConnectionLost={()=>openOffline(token)}

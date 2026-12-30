@@ -20,7 +20,7 @@ const textLimit=2*1024*1024;
 // The native counterpart of offline-viewer.web.ts: the online viewer reads
 // downloaded files that are still verified for this account and folder.
 export function useNativeOfflineViewer(token:string,owner:string|undefined,
-  track:(id:string)=>DeviceOfflineTrack|undefined,files:ReadonlyMap<string,{name:string;kind?:LibraryKind}>,
+  track:(id:string)=>DeviceOfflineTrack|undefined,files:ReadonlyMap<string,{name:string;kind?:LibraryKind;sha256?:string}>,
   folderKind?:string|null):NativeOfflineViewer|undefined{
   const lookup=useRef({track,files});
   lookup.current={track,files};
@@ -28,14 +28,15 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
     if(!owner)return;
     const loads=new Map<string,Promise<{uri:string;folder:string|null;copy:OfflineViewerCopy}>>();
     const store=nativeUploadStore(owner,token);
-    const load=(id:string)=>{
+    const load=async(id:string)=>{
+      const saved=lookup.current.track(id);
+      const entry=lookup.current.files.get(id);
+      if(!saved||!entry||saved.owner!==owner||saved.sha256!==entry.sha256||!await allowedDownload(saved,token))throw offlineMiss();
       let task=loads.get(id);
       if(!task){
         task=(async()=>{
-          const saved=lookup.current.track(id);
-          if(!saved||saved.owner!==owner)throw offlineMiss();
           const file=await localPreviewFile(saved,token);
-          const {name=saved.name,kind}=lookup.current.files.get(id)??{};
+          const {name,kind}=entry;
           const readable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.size<=textLimit;
           const pending=readable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
           const text=readable?pending?.text??await file.text():undefined;
@@ -52,7 +53,11 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
         task.catch(()=>loads.delete(id));
         loads.set(id,task);
       }
-      return task;
+      const loaded=await task;
+      if(loaded.copy.sha256!==lookup.current.files.get(id)?.sha256||!await allowedDownload(saved,token)){
+        loads.delete(id);throw offlineMiss();
+      }
+      return loaded;
     };
     return {
       queuesEdits:queuesTextEdits(folderKind),
@@ -73,7 +78,7 @@ export function useNativeOfflineViewer(token:string,owner:string|undefined,
           // List thumbnails come from the saved JPEG; never open the file for them.
           const saved=lookup.current.track(read.id);
           const thumbnail=saved?.owner===owner?await readNativeDashboardRead(owner,token,'preview/thumb-'+read.id).catch(()=>null) as {checksum?:string;jpeg?:string;expires?:number}|null:null;
-          if(saved&&thumbnail?.jpeg&&thumbnail.checksum===saved.sha256&&await allowedDownload(saved,token))return {preview:thumbnail.jpeg};
+          if(saved&&saved.sha256===lookup.current.files.get(read.id)?.sha256&&thumbnail?.jpeg&&thumbnail.checksum===saved.sha256&&await allowedDownload(saved,token))return {preview:thumbnail.jpeg};
           throw offlineMiss();
         }
         const {copy}=await load(read.id);

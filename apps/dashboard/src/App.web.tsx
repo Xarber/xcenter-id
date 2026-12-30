@@ -9,7 +9,7 @@ import {flushReminders} from './pending-reminders';
 import {journalFor} from './pending-directory';
 import {flushEdits} from './pending-edits';
 import {offlineEditsSynced} from './offline-edit-events';
-import {markStaleCopies,refreshStaleCopies} from './offline-copy-refresh';
+import {markStaleCopies,refreshStaleCopies,watchChangedCopies} from './offline-copy-refresh';
 import DirectoryPage,{webDirectoryColors} from './DirectoryPage';
 import {MapPin as ItemPin,CalendarDays,ContactRound} from 'lucide-react';
 import {startDirectoryRefresh,scheduleOfflineExpiry} from './offline-file-index';
@@ -596,14 +596,20 @@ function AccountWebApp(){
       if(live&&edits.applied.length)offlineEditsSynced(edits.applied);
       if(live&&edits.copies)setNotice(accountMessage('offlineEditCopy','A file changed while you were offline, so your edit was saved as a separate copy.'));
       else if(live&&edits.failed)setNotice(accountMessage('offlineEditsPending','Some offline edits are still waiting to sync.'));
+      await refreshDownloads();
+    }
+    const abort=new AbortController();
+    const refreshDownloads=async()=>{
+      if(!live)return;
       const store=await import('./offline-music.web');
       await refreshStaleCopies(owner,()=>store.listOfflineTracks(owner),
-        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,new AbortController().signal,()=>{},copy.storage??'music'),
+        copy=>store.downloadOfflineTrack(owner,copy.folder,copy.id,abort.signal,()=>{},copy.storage??'music'),
         ()=>live&&offlineVaultOwner()===owner&&!webOffline());
-    }
+    };
+    const unsubscribe=watchChangedCopies(owner,refreshDownloads);
     const run=()=>void replay().catch(()=>{});
     run();const timer=setInterval(run,60000);
-    return ()=>{live=false;clearInterval(timer);};
+    return ()=>{live=false;unsubscribe();abort.abort();clearInterval(timer);};
   },[account?.id,offline,locked,refreshing]);
   const [busy,setBusy]=useState(false);
   const [signInAction,setSignInAction]=useState<SignInAction|null>(null);

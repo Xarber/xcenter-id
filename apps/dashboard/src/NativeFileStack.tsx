@@ -16,6 +16,7 @@ import AppFileContainer from './AppFileContainer';
 import LibraryViewer, {type LibraryPreviewArgs,type NativeLibraryEntry} from './LibraryViewer';
 import type {AppFileContainer as Container} from './account-file-containers';
 import {useFileTransfers} from './file-transfers';
+import {bookmark,type PreviewBookmark} from './preview-continuity';
 import {FileViewMemory} from './file-view-memory';
 import {
   pushFileScreen,
@@ -71,6 +72,9 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     kind:'share'|'move';
     item:NativeLibraryEntry;
   }|null>(null);
+  const currentPreview=useRef<{screen:string;anchor?:PreviewBookmark}|undefined>(undefined);
+  const lastScope=useRef({token:props.token,offline:!!props.offline});
+  const [resume,setResume]=useState<PreviewBookmark>();
   const [scopeReady,setScopeReady]=useState(false);
   const [scopeError,setScopeError]=useState('');
   const [attempt,setAttempt]=useState(0);
@@ -83,6 +87,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
   const current=screens.at(-1)!;
   useEffect(()=>{
     setPreviewAction(action=>action&&action.key!==current.key?null:action);
+    setResume(anchor=>current.app||current.preview||(anchor?.path.at(-1)??null)!==current.folder?undefined:anchor);
   },[current.key]);
   useEffect(()=>{props.onDepthChange?.(screens.length);},[screens.length,props.onDepthChange]);
   useEffect(()=>()=>props.onDepthChange?.(1),[props.onDepthChange]);
@@ -140,8 +145,18 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       screensRef.current
     );
 
+    const previous=lastScope.current;
+    lastScope.current={token,offline:!!props.offline};
+    const last=currentPreview.current;
+    const restore=tabActive&&previous.token===token&&previous.offline!==!!props.offline&&
+      last?.screen===screensRef.current.at(-1)?.key?last?.anchor:undefined;
+    setPreviewAction(null);
+    setResume(undefined);
+    if(!tabActive||token!==previous.token){
+      currentPreview.current=undefined;
+      if(token!==previous.token)fileViews.clear();
+    }
     if(!tabActive){
-      setPreviewAction(null);
       setScreens(retained);
     }
 
@@ -210,6 +225,14 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
 
         if(!live)return;
 
+        currentPreview.current=undefined;
+        // Never carry over callbacks, paths or media URLs. The receiving
+        // folder constructs a new preview from its own fresh listing.
+        if(restore&&restore.path.length===restored.length-1&&
+          restore.path.every((id,i)=>restored[i+1]?.folder===id)){
+          const playing=controllerRef.current?.state;
+          setResume({...restore,playing:!!playing&&playing.libraryId===restored.at(-1)?.folder&&playing.track.id===restore.id});
+        }
         setScreens(restored);
         setScopeReady(true);
 
@@ -304,6 +327,19 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
       if(!selected)
         throw new Error('The playing track is no longer available.');
 
+      if(props.offline){
+        // Recreate the local viewer in the matched folder. Its download
+        // observer checks the file and keeps editing controls read-only.
+        const target=bookmark(props.account.id,listing.breadcrumbs.map(d=>d.id),selected,
+          listing.breadcrumbs.at(-1)?.kind==='recordings'?'recordings':'music',false,playing.queueFavoritesOnly);
+        if(!target)throw new Error('Refresh this download while connected.');
+        setScreens([root,...listing.breadcrumbs.map(dir=>({
+          key:'folder:'+dir.id,title:dir.name,folder:dir.id,ordinary:true
+        }))]);
+        setResume({...target,playing:true});
+        setRefreshRevision(value=>value+1);
+        return;
+      }
       const previewKey='preview:'+selected.id;
 
       async function refresh(){
@@ -408,13 +444,13 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
     });
 
     return ()=>abort.abort();
-  },[scopeReady,props.musicReturn,props.token,tabActive]);
+  },[scopeReady,props.musicReturn,props.token,tabActive,props.offline,props.account.id]);
 
   // Keep the stack owner and upload controller mounted,
   // but do not retain protected data in inactive views.
   if(!tabActive)return <View style={{flex:1}}/>;
 
-  if(!scopeReady)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:12}}>
+  if(!scopeReady||lastScope.current.token!==props.token||lastScope.current.offline!==!!props.offline)return <View style={{flex:1,alignItems:'center',justifyContent:'center',gap:12}}>
     {scopeError?<><Text style={{color:props.colors.ink}}>{scopeError}</Text><Pressable accessibilityRole="button" onPress={()=>setAttempt(value=>value+1)}><Text style={{color:props.colors.accent}}>{accountMessage('tryAgain','Try again')}</Text></Pressable></>:<ActivityIndicator accessibilityLabel={accountMessage('openingFiles','Opening files')}/>}
   </View>;
   return <ScreenStack style={{flex:1}}>{screens.map((screen,index)=>
@@ -443,6 +479,15 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
         active={current.key===screen.key}
       >
         {screen.preview?<LibraryViewer mode="preview" onOfficeCopy={screen.preview.onOfficeCopy} standalone={screen.preview.standalone}
+          onShowing={item=>{
+            if(screen.key!==screensRef.current.at(-1)?.key)return;
+            const ordinary=retainOrdinaryFileRoutes(screensRef.current);
+            currentPreview.current={screen:screen.key,anchor:!screen.app&&
+              screen.preview?.apiPathPrefix==='files'&&ordinary.length===screensRef.current.length-1&&
+              (ordinary.at(-1)?.folder??null)===screen.folder?
+              bookmark(props.account.id,ordinary.slice(1).map(row=>row.folder!),item,screen.preview.kind,
+                !!screen.preview.standalone,screen.preview.queueFavoritesOnly):undefined};
+          }}
           draftFolder={screen.app?undefined:screen.preview.draftFolder}
           draftMemory={fileViews}
           music={props.music}
@@ -465,7 +510,7 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
                 }};
             }));
           }:undefined}
-          onShare={screen.preview.onShare||screen.preview.musicLibraryId?item=>setPreviewAction({key:screen.key,kind:'share',item}):undefined}
+          onShare={!props.offline&&(screen.preview.onShare||screen.preview.musicLibraryId)?item=>setPreviewAction({key:screen.key,kind:'share',item}):undefined}
           onMove={screen.app&&screen.preview.onMove?item=>{
             screen.preview?.onMove?.(item);
             pop(screen.key);
@@ -476,6 +521,12 @@ export default function NativeFileStack(props:Omit<NativeSectionsProps,'section'
           openPreview={preview=>setScreens(items=>pushFileScreen(items,{key:'preview:'+preview.item.id,title:preview.item.name,folder:screen.folder,app:screen.app,preview:{...preview,token:props.token}}))}/> :
           <NativeSections {...props} section="files" fileNavigation={{
             folder:screen.folder,transfers,
+            resume:screen.key===current.key&&(resume?.path.at(-1)??null)===screen.folder?resume:undefined,
+            consumeResume:()=>setResume(undefined),
+            rememberPhoto:anchor=>{
+              if(screensRef.current.at(-1)?.key===screen.key)
+                currentPreview.current={screen:screen.key,anchor};
+            },
             viewMemory:!screen.folder||screen.ordinary?fileViews:undefined,
             active:tabActive&&current.key===screen.key,
             refreshRevision,

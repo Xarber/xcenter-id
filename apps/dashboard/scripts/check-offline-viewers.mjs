@@ -254,7 +254,7 @@ async function exercise(model){
   await wait('offline banner again',()=>document.body?.innerText.includes('Offline ·'));
   (await row('book.xlsx')).click();
   (await row('people.csv')).click();
-  await wait('synced text offline',()=>[...(table()?.querySelectorAll('td')??[])].some(cell=>cell.textContent==='Cleo'));
+  await wait('latest online edit saved offline',()=>[...(table()?.querySelectorAll('td')??[])].some(cell=>cell.textContent==='Dee'));
 }
 
 const result=Promise.withResolvers();

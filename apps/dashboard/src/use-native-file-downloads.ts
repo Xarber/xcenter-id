@@ -18,6 +18,7 @@ export type PreviewDownloads=ReturnType<typeof downloadObserver<DownloadAction>>
 export function useNativeFileDownloads(owner:string,token:string,folder:string|null,enabled:boolean,storage:'music'|'file',
   report:(error:unknown)=>void,items:ReadonlyMap<string,unknown>){
   const [tracks,setTracks]=useState<DeviceOfflineTrack[]>([]);
+  const [scanned,setScanned]=useState<PreviewDownloads>();
   const [progress,setProgress]=useState<Progress>();
   const preview=useMemo(()=>downloadObserver<DownloadAction>(),[enabled,owner,token,folder,storage]);
   const active=useRef<AbortController|null>(null);
@@ -38,7 +39,9 @@ export function useNativeFileDownloads(owner:string,token:string,folder:string|n
     setTracks([]);
     setProgress(undefined);
     if(enabled){
-      catalog.current=catalogReader(()=>nativeFolderTracks(owner,token,candidates.current),setTracks);
+      catalog.current=catalogReader(()=>nativeFolderTracks(owner,token,candidates.current),rows=>{
+        setTracks(rows);setScanned(preview);
+      });
     }
     return ()=>{
       catalog.current?.close();
@@ -102,7 +105,7 @@ export function useNativeFileDownloads(owner:string,token:string,folder:string|n
   },[preview,tracks,progress]);
   const current=(id:string)=>enabled&&scope.current===preview?index.find(id):undefined;
   const saved=(entry:DownloadEntry)=>offlineDownloadState(current(entry.id),entry)==='downloaded';
-  return {preview,track:current,available:saved,progress,toggle,
+  return {ready:scanned===preview,preview,track:current,available:saved,progress,toggle,
     keep:(entries:DownloadEntry[])=>run(entries.filter(entry=>!available(entry))),
     cancel:()=>{
       if(scope.current!==preview)return;

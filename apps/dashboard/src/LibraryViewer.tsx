@@ -67,7 +67,8 @@ function PreviewDownloadButton({source,item,color}:{
   </Pressable>;
 }
 
-export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
+export default function LibraryViewer({onShowing,onOfficeCopy,downloads,previewDownloads,standalone=false,kind,items,token,mediaPathPrefix,apiPathPrefix,request,canEdit,mode='list',initialFileId,selection,selectionWorking,onToggleSelect,onOpenPreview,onItemMenu,onDownload,onDelete,onReplace,onRename,onShare,onMove,onCreateNote,onRefresh,colors,onBack,music,musicLibraryId,resumeExistingMusic=false,queueFavoritesOnly=false,draftFolder,draftMemory,offlineMedia,offlineEdits=false}:{
+  onShowing?:(item:NativeLibraryEntry|undefined)=>void;
   // Plays and opens verified downloads while the device is offline.
   offlineMedia?:(id:string)=>Promise<string>;
   // Offline text saves are kept on the device and sync later.
@@ -135,6 +136,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
     }
     :items.find(i=>i.id===selected)??items[0];
 
+  useEffect(()=>{if(mode==='preview')onShowing?.(active);},[mode,onShowing,active]);
   const musicRef=useRef(music);
   musicRef.current=music;
 
@@ -815,7 +817,11 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
           {accountMessage('lvNoFavorites','No favorites in this library.')}
         </Text>}
 
-      {visibleItems.map((item,idx)=><NativePreviewButton key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking}
+      {visibleItems.map((item,idx)=>{
+        const missing=!!offlineMedia&&!downloads?.available(item);
+        const disabled=missing||!!selection&&selectionWorking;
+        return <NativePreviewButton key={item.id} {...menuProps(item)} accessibilityRole="button"
+        accessibilityState={{disabled,selected:selection?.has(item.id)}} disabled={disabled}
         onPress={()=>{
           if(selection){
             onToggleSelect?.(item.id);
@@ -831,7 +837,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
             filteredAudio?visibleItems:undefined
           );
         }}
-        style={{flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
+        style={{opacity:missing?0.55:1,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,paddingVertical:12,minHeight:48,borderTopWidth:idx?1:0,borderTopColor:colors.line}}>
         {selection?<View style={{width:20,height:20,borderRadius:6,borderWidth:1.5,borderColor:selection.has(item.id)?colors.accent:colors.muted,backgroundColor:selection.has(item.id)?colors.accent:'transparent',alignItems:'center',justifyContent:'center'}}>{selection.has(item.id)&&<Ionicons name="checkmark" size={13} color="#fff"/>}</View>
           :<View style={{width:38,height:38,alignItems:'center',justifyContent:'center'}}><NearScreen><LibraryThumbnail path={!standalone?apiPathPrefix+'/'+item.id:''} request={request}><Ionicons name={kind==='music'?'musical-notes-outline':kind==='recordings'?'mic-outline':kind==='pdfs'?'book-outline':kind==='code'?'code-slash-outline':kind==='zip'?'archive-outline':kind==='apps'?'apps-outline':kind==='models'?'cube-outline':kind==='vector'?'color-palette-outline':kind==='spreadsheets'?'grid-outline':kind==='presentations'?'easel-outline':'document-text-outline'} size={20} color={colors.accent}/></LibraryThumbnail></NearScreen></View>}
         <View style={{flex:1,minWidth:0}}>
@@ -846,7 +852,7 @@ export default function LibraryViewer({onOfficeCopy,downloads,previewDownloads,s
             color={colors.accent}
           />}
         {!selection&&<Ionicons name="chevron-forward" size={18} color={colors.muted}/>}
-      </NativePreviewButton>)}
+      </NativePreviewButton>;})}
     </NativePreviewGroup>:<>
       {mode==='list'&&<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{gap:8}}>
         {items.map(item=><Pressable key={item.id} {...menuProps(item)} accessibilityRole="button" accessibilityState={selection?{selected:selection.has(item.id)}:undefined} disabled={!!selection&&selectionWorking} onPress={()=>selection?onToggleSelect?.(item.id):setSelected(item.id)} style={{flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:12,paddingVertical:8,borderRadius:10,borderWidth:1,borderColor:selection?(selection.has(item.id)?colors.accent:colors.line):active?.id===item.id?colors.accent:colors.line,backgroundColor:selection?(selection.has(item.id)?colors.soft:colors.panel):active?.id===item.id?colors.soft:colors.panel}}>

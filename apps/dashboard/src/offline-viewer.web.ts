@@ -14,7 +14,7 @@ export type OfflineViewerSource={
   queuesEdits:boolean;
 };
 
-type Loaded={url:string;copy:OfflineViewerCopy;dispose:()=>void};
+type Loaded={expires:number;url:string;copy:OfflineViewerCopy;dispose:()=>void};
 const textLimit=2*1024*1024;
 
 // Decrypts each downloaded file at most once while the viewer is open and
@@ -28,25 +28,33 @@ export function useOfflineViewerSource(owner:string|undefined,folder:string|null
     const loads=new Map<string,Promise<Loaded>>();
     const store=webUploadStore(owner);
     let closed=false;
-    const load=(id:string)=>{
+    const load=async(id:string)=>{
+      const entry=entries.current.get(id);
+      if(closed||!entry?.sha256)throw offlineMiss();
       let task=loads.get(id);
       if(!task){
         task=(async()=>{
           const saved=storage==='music'&&folder?await offlineMusicSource(owner,folder,id):await offlineFileSource(owner,folder,id);
           if(!saved)throw offlineMiss();
-          if(closed){saved.dispose();throw offlineMiss();}
-          const {name='',kind}=entries.current.get(id)??{};
-          const readable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.blob.size<=textLimit;
-          const pending=readable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
-          const text=readable?pending?.text??await saved.blob.text():undefined;
-          const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+id).catch(()=>null) as {jpeg?:string;checksum?:string;expires?:number}|null;
-          return {url:saved.url,dispose:saved.dispose,copy:{name,sha256:saved.sha256,text,edited:!!pending,preview:saved.preview,
-            thumbnail:thumbnail?.checksum===saved.sha256&&saved.expires>Date.now()?thumbnail.jpeg:undefined}};
+          if(closed||entry.sha256!==saved.sha256){saved.dispose();throw offlineMiss();}
+          const {name,kind}=entry;
+          try{
+            const readable=!!kind&&hasLibraryTextEditor(kind,name)&&saved.blob.size<=textLimit;
+            const pending=readable?(await pendingEdits(owner,store).catch(()=>[])).find(edit=>edit.file===id):undefined;
+            const text=readable?pending?.text??await saved.blob.text():undefined;
+            const thumbnail=await readWebDashboardRead(owner,owner+'/thumbnail/'+id).catch(()=>null) as {jpeg?:string;checksum?:string;expires?:number}|null;
+            return {expires:saved.expires,url:saved.url,dispose:saved.dispose,copy:{name,sha256:saved.sha256,text,edited:!!pending,preview:saved.preview,
+              thumbnail:thumbnail?.checksum===saved.sha256&&saved.expires>Date.now()?thumbnail.jpeg:undefined}};
+          }catch(error){saved.dispose();throw error;}
         })();
         task.catch(()=>loads.delete(id));
         loads.set(id,task);
       }
-      return task;
+      const loaded=await task;
+      if(closed||loaded.expires<=Date.now()||loaded.copy.sha256!==entries.current.get(id)?.sha256){
+        loaded.dispose();loads.delete(id);throw offlineMiss();
+      }
+      return loaded;
     };
     return {
       queuesEdits:queuesTextEdits(folderKind),

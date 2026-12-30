@@ -27,7 +27,8 @@ import {
   publicCallbackScheme,
   type NativeCallbackScheme
 } from './native-callback';
-import type {LibraryPreviewArgs} from './LibraryViewer';
+import {bookmark,resumeFile,type PreviewBookmark} from './preview-continuity';
+import type {LibraryPreviewArgs,NativeLibraryEntry} from './LibraryViewer';
 import MediaPlayer from './MediaPlayer';
 import MediaEditor from './MediaEditor';
 import LibraryViewer from './LibraryViewer';
@@ -113,6 +114,9 @@ export type NativeSectionsProps = {
   fileNavigation?:{
     folder:string|null;
     viewMemory?:FileViewMemory;
+    resume?:PreviewBookmark;
+    consumeResume?:()=>void;
+    rememberPhoto?:(anchor?:PreviewBookmark)=>void;
     openFolder:(
       id:string|null,
       name?:string,
@@ -221,6 +225,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const closeLocal=useCallback(()=>setLocalItem(undefined),[]);
   useEffect(closeLocal,[closeLocal,token,offline,section,active,fileNavigation?.folder,fileNavigation?.active]);
   const [files,setFiles]=useState<Files|null>(null);
+  const acceptedListing=useRef<Files|null>(null);
   const folder=fileNavigation?.folder??null;
   const downloadsAllowed=section==='files'&&!!account.id&&!!files&&
     (folder===null||files.breadcrumbs.at(-1)?.id===folder)&&
@@ -235,7 +240,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   // Offline, the online viewer reads the verified downloads in this folder.
   const viewerFiles=useMemo(()=>{
     const container=files?.breadcrumbs.at(-1)?.kind;
-    return new Map((files?.files??[]).map(file=>[file.id,{name:file.name,
+    return new Map((files?.files??[]).map(file=>[file.id,{name:file.name,sha256:file.sha256,
       kind:isLibraryKind(file.libraryKind)?file.libraryKind:isLibraryKind(container)?container:undefined}]));
   },[files]);
   const downloads=useNativeFileDownloads(account.id??'',token,folder,downloadsAllowed,
@@ -277,6 +282,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
       const next=await api('files'+(target?'?folder='+encodeURIComponent(target):''));
       if(epoch!==listingEpoch.current)return;
       if(visibleFolder.current===target){
+        acceptedListing.current=next;
         setFiles(next);
         if(section==='files'&&account.id&&!offline){
           const owner=account.id;
@@ -313,6 +319,13 @@ export default function NativeSections({ section,token,account,colors,reload,exp
   const [favoritesOnly,setFavoritesOnly]=useState(()=>fileNavigation?.viewMemory?.get(folder)?.favoritesOnly??false);
   const privateFileView=files?.breadcrumbs.some(item=>item.secure||item.hidden);
   const fileViewMemory=fileNavigation?.viewMemory;
+  useEffect(()=>{
+    if(!fileNavigation?.active)return;
+    const photo=downloadsAllowed&&fileViewMemory&&files&&selectedPhoto?
+      bookmark(account.id,files.breadcrumbs.map(d=>d.id),files.files.find(row=>row.id===selectedPhoto),
+        'photos',files.breadcrumbs.at(-1)?.kind!=='photos',favoritesOnly):undefined;
+    fileNavigation.rememberPhoto?.(photo);
+  },[selectedPhoto,downloadsAllowed,fileViewMemory,files,account.id,favoritesOnly,fileNavigation]);
   useEffect(()=>{
     if(privateFileView){
       fileViewMemory?.discard(folder);
@@ -997,6 +1010,35 @@ export default function NativeSections({ section,token,account,colors,reload,exp
         else void exportNativeOfflineFile(track,token,new AbortController().signal).catch(report);
       };
 
+      const exportFile=(item:NativeLibraryEntry)=>{
+        if(!offline)return void shareDownload('files/'+item.id,item.name,token).catch(report);
+        const copy=downloads.track(item.id);
+        if(!copy||!downloads.available(item))return report(new Error(accountMessage('offlineViewerMiss','Download this file while connected to open this view offline.')));
+        void exportNativeOfflineFile(copy,token,new AbortController().signal).catch(report);
+      };
+      const openStandalone=(item:Entry)=>{
+        if(offline)return openLocal(item);
+        if(item.libraryKind==='photos')return setSelectedPhoto(item.id);
+        if(item.libraryKind&&fileNavigation.openPreview)return fileNavigation.openPreview({
+          previewDownloads:downloadsAllowed?downloads.preview:undefined,standalone:true,item,items:[item],kind:item.libraryKind,token,mediaPathPrefix:'/account/files',
+          apiPathPrefix:'files',request:api,canEdit:false,onRefresh:refreshFiles,
+          onDownload:f=>void shareDownload('files/'+f.id,f.name,token).catch(report)
+        });
+        run(()=>shareDownload('files/'+item.id,item.name,token));
+      };
+      const openLibrary=(item:NativeLibraryEntry,queueFavoritesOnly?:boolean,queueItems?:NativeLibraryEntry[],resumeExistingMusic=false)=>{
+        if(!folderKind||!fileNavigation.openPreview||offline&&!downloads.available(item))return;
+        const eligible=queueItems??files?.files??[];
+        const items=offline?eligible.filter(downloads.available):eligible;
+        fileNavigation.openPreview({onOfficeCopy:saveOfficeCopy,previewDownloads:downloadsAllowed?downloads.preview:undefined,item,kind:folderKind,items,token,queueFavoritesOnly,resumeExistingMusic,
+            draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
+            musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
+              files?.breadcrumbs.at(-1)?.id===folder&&
+              !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
+                ?folder:undefined,
+            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:exportFile,...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:downloadsAllowed?(f:any)=>setThumbnailAction({item:f,action:'share'}):undefined,onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+f.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}),onRefresh:refreshFiles});
+      };
+
       function renderNameEditor(label:string,name:string,onChange:(value:string)=>void,save:()=>void,cancel:()=>void,protect=false,creating=false){
         return <View style={styles.finderName}>
           <TextInput autoFocus accessibilityLabel={label} value={name} onChangeText={onChange}
@@ -1151,7 +1193,19 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             </ScrollView>
           </SafeAreaView>
         </Modal>
-<NativeFileDrop enabled={!!files&&fileNavigation.active&&active} color={colors.muted} line={colors.line} maxBytes={Math.max(0,(files?.limit??0)-(files?.used??0))} accept={(uri,name)=>{try{acceptSources([droppedTransfer(uri,name)]);}catch(error){report(error);}}} report={setStatus}>
+        {fileNavigation.resume&&fileNavigation.active&&active&&files&&acceptedListing.current===files&&
+          (!offline||!downloadsAllowed||downloads.ready)&&
+          <ResumePreview anchor={fileNavigation.resume} apply={anchor=>{
+            fileNavigation.consumeResume?.();
+            if(!downloadsAllowed||!fileViewMemory||selection.selection||selectedPhoto||offline&&!offlineViewer)return;
+            const item=resumeFile(anchor,account.id,files,offline?downloads.available:undefined);
+            if(!item)return;
+            if(anchor.kind==='photos'){
+              if(!favoritesOnly||item.favorite)setSelectedPhoto(item.id);
+            }else if(anchor.standalone)openStandalone(item);
+            else openLibrary(item,anchor.favorites,anchor.favorites?files.files.filter(file=>file.favorite):undefined,!!anchor.playing);
+          }}/>}
+        <NativeFileDrop enabled={!!files&&fileNavigation.active&&active} color={colors.muted} line={colors.line} maxBytes={Math.max(0,(files?.limit??0)-(files?.used??0))} accept={(uri,name)=>{try{acceptSources([droppedTransfer(uri,name)]);}catch(error){report(error);}}} report={setStatus}>
         <NativeFileToolbar colors={colors} offline={offline} actions={actions}
           busy={busy||selection.working} reading={readingFiles&&!!files}
           path={files&&files.breadcrumbs.length>1?()=>showDialog(accountMessage('fiPath','Folder path'),undefined,[
@@ -1193,14 +1247,8 @@ export default function NativeSections({ section,token,account,colors,reload,exp
           request={offline&&offlineViewer?offlineViewer.request:api} offlineMedia={offline?offlineViewer?.media:undefined} offlineEdits={offline&&!!offlineViewer?.queuesEdits} canEdit={!busy&&!offline}
           selection={offline?null:selection.selection} selectionWorking={selection.working} onToggleSelect={selection.toggle}
           onItemMenu={offline?undefined:item=>menuProps(item,false).onLongPress?.()}
-          onOpenPreview={fileNavigation.openPreview?(item,queueFavoritesOnly,queueItems)=>fileNavigation.openPreview!({onOfficeCopy:saveOfficeCopy,previewDownloads:downloadsAllowed?downloads.preview:undefined,item,kind:folderKind,items:queueItems??files?.files??[],token,queueFavoritesOnly,
-            draftFolder:folder&&files?.breadcrumbs.at(-1)?.id===folder&&!privateFileView?folder:undefined,
-            musicLibraryId:(folderKind==='music'||folderKind==='recordings')&&folder&&
-              files?.breadcrumbs.at(-1)?.id===folder&&
-              !files.breadcrumbs.some(ancestor=>ancestor.secure||ancestor.hidden)
-                ?folder:undefined,
-            mediaPathPrefix:'/account/files',apiPathPrefix:'files',request:offline&&offlineViewer?offlineViewer.request:api,offlineMedia:offline?offlineViewer?.media:undefined,offlineEdits:offline&&!!offlineViewer?.queuesEdits,canEdit:!busy&&!offline,onDownload:(f:any)=>void shareDownload('files/'+f.id,f.name,token).catch(report),...(offline?{}:{onRename:(f:any,name:string)=>api('files/'+f.id,{name},'PATCH').then(()=>refreshFiles()),onShare:downloadsAllowed?(f:any)=>setThumbnailAction({item:f,action:'share'}):undefined,onMove:(f:any)=>chooseMove(f,false),onDelete:(f:any)=>confirm(accountMessage('nfRemoveFileTitle','Remove file?'),accountMessage('nfRemoveFileBody','This permanently removes the file.'),()=>run(()=>mutate('files/'+f.id,{},'DELETE'),accountMessage('fiFileRemoved','File removed.')))}),onRefresh:refreshFiles}):undefined}
-          onDownload={item=>void shareDownload('files/'+item.id,item.name,token).catch(report)}
+          onOpenPreview={fileNavigation.openPreview?openLibrary:undefined}
+          onDownload={exportFile}
           onRename={offline?undefined:(item,name)=>api('files/'+item.id,{name},'PATCH').then(()=>refreshFiles())}
           onShare={offline||!downloadsAllowed?undefined:item=>setThumbnailAction({item,action:'share'})}
           onMove={offline?undefined:item=>chooseMove(item,false)}
@@ -1316,14 +1364,7 @@ export default function NativeSections({ section,token,account,colors,reload,exp
             {selection.selection?choose(item):renameEntry?.id===item.id?renderNameEditor(accountMessage('lvFileName','File name'),renameEntry.name,name=>setRenameEntry({...renameEntry,name}),()=>saveRename(item.id,false),()=>setRenameEntry(null)):
               <Pressable accessibilityRole="button" {...menuProps(item,false)} style={styles.finderName} disabled={offline&&!downloads.available(item)}
                 onPress={()=>{
-                  if(offline)return openLocal(item);
-                  if(item.libraryKind==='photos')return setSelectedPhoto(item.id);
-                  if(item.libraryKind&&fileNavigation.openPreview)return fileNavigation.openPreview({
-                    previewDownloads:downloadsAllowed?downloads.preview:undefined,standalone:true,item,items:[item],kind:item.libraryKind,token,mediaPathPrefix:'/account/files',
-                    apiPathPrefix:'files',request:api,canEdit:false,onRefresh:refreshFiles,
-                    onDownload:f=>void shareDownload('files/'+f.id,f.name,token).catch(report)
-                  });
-                  run(()=>shareDownload('files/'+item.id,item.name,token));
+                  openStandalone(item);
                 }}>
                 <Text style={{color:offline&&!downloads.available(item)?colors.muted:colors.ink,fontWeight:'700'}}>{item.name}</Text>
                 <DownloadMark saved={downloads.available(item)} progress={downloads.progress?.id===item.id?downloads.progress:undefined} color={colors.accent}/>
@@ -1963,4 +2004,16 @@ function NativePhotoViewer({offline,thumbnail,tileCache,downloads,standalone,ite
       {!!error&&<Text accessibilityRole="alert" style={{position:'absolute',bottom:70,left:16,right:16,color:'#ffb6b6',backgroundColor:'#202b3c',padding:12}}>{error}</Text>}
     </SafeAreaView>
   </Modal>;
+}
+
+// Build a fresh viewer exactly once, after the folder and download catalog
+// have both loaded. A cached online placeholder cannot authorize a preview.
+function ResumePreview({anchor,apply}:{anchor:PreviewBookmark;apply:(value:PreviewBookmark)=>void}){
+  const done=useRef<PreviewBookmark|undefined>(undefined);
+  useEffect(()=>{
+    if(done.current===anchor)return;
+    done.current=anchor;
+    apply(anchor);
+  },[anchor,apply]);
+  return null;
 }
