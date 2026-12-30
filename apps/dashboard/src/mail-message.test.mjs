@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mailboxLabel,mailCommands,mailSelection} from './mail-message.ts';
+import {mailboxLabel,mailCommands,mailListPerson,mailSelection} from './mail-message.ts';
 import {setAccountLanguage} from './account-locale.ts';
 
 const folders=['INBOX','Archive','Trash','Drafts','Sent','*','Friends'].map(name=>({name}));
@@ -40,4 +40,16 @@ test('built-in folder names follow the current language without changing custom 
     assert.equal(move.choices[0].label,inbox);
     assert.equal(move.choices[0].change.folder,'INBOX');
   }
+});
+
+test('draft rows name the recipient, even when none is set, without reusing the author badge',()=>{
+  const row={from:'Demo <demo@example.test>',folder:'Drafts',to:'',badges:{verified:true,admin:true}};
+  assert.equal(mailListPerson(row,'en').name,'No recipient');
+  assert.equal(mailListPerson(row,'it').name,'Nessun destinatario');
+  const sent=mailListPerson({...row,folder:'Sent',to:'Mina <mina@example.test>'});
+  assert.equal(sent.name,'Mina');
+  assert.equal(sent.verified,false);
+  assert.equal(sent.admin,false);
+  assert.equal(mailListPerson({...row,folder:'INBOX'}).name,'Demo');
+  assert.equal(mailListPerson({...row,folder:'INBOX',from:''},'en').name,'Unknown sender');
 });

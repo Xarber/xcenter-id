@@ -955,6 +955,7 @@ function NativeAccount() {
     hasStackTitle=false
   )=>{
     const tab=pageById[screenRoute.page];
+    const inboxHasOfflineNotice=tab[0]==='mail'&&!screenRoute.detail&&(account?.canReceiveMail||account?.canSendMail);
     const directory=Platform.OS==='ios'&&!signedOut&&(tab[0]==='calendar'||tab[0]==='contacts');
     const ScreenScroll=directory?DirectoryViewport:ScrollView;
     return <ScreenScroll {...directory?{active:screenActive,reducedMotion}:{}}
@@ -979,7 +980,10 @@ function NativeAccount() {
           <>{!screenRoute.detail&&!hasStackTitle&&!(tab[0]==='mail'&&(account.canReceiveMail||account.canSendMail))&&<>
           <Text accessibilityRole="header" style={[styles.title,{color:colors.ink}]}>{accountMessage(tab[0],tab[1])}</Text>
           <Text style={{color:colors.muted}}>{tab[0]==='dashboard'?accountMessage('overviewSummary',copy.dashboard):copy[tab[0]]}</Text></>}
-          {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>:offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}</Text>}
+          {refreshing?<Text accessibilityRole="progressbar" style={{color:colors.muted}}>{accountMessage('refreshing','Refreshing…')}</Text>
+            :offline&&!inboxHasOfflineNotice&&<Text accessibilityRole="alert" style={{color:colors.muted}}>
+              {tab[0]==='mail'?accountMessage('mailOffline','Offline'):accountMessage('offlineBanner','Offline · Uploads will wait for a connection')}
+            </Text>}
           {tab[0]==='settings'?<View style={{gap:16}}>
           <DisplayPreferences colors={colors} active={screenActive} disabled={pending}
             preferences={preferences} change={preference} reducedMotion={reducedMotion}/>

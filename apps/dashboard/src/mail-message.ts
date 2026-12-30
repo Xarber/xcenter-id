@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import {accountMessage} from './account-locale.ts';
-import type {MailDocument, MailSender} from './mail-reader.ts';
+import {mailPerson,type MailDocument,type MailSender} from './mail-reader.ts';
 
 export type MailMessage = {badges?:{verified:boolean;admin:boolean};
   sender?: MailSender;
@@ -18,6 +18,16 @@ export type MailSummary={id:string;folder:string;flags:string[];received:number;
 export type MailboxResult={messages:MailSummary[];total:number;nextOffset:number|null;folders:MailFolder[]};
 export type MailChange={action:'move';folder:string}|{action:'read'|'flagged';enabled:boolean};
 export type MailDetail=MailSummary&MailMessage&{address?:string;toAddress?:string;formatted?:boolean;hasHtml?:boolean};
+
+// A draft may have no recipient. Its author's trust badges never describe
+// the recipient in the list, even when both addresses belong to the service.
+export function mailListPerson(item:Pick<MailSummary,'folder'|'to'|'from'|'badges'>,locale?:string){
+  const outgoing=item.folder==='Sent'||item.folder==='Drafts';
+  const person=mailPerson(outgoing?{from:item.to}:item);
+  if(!person.name)person.name=outgoing?accountMessage('uiNoRecipientLabel','No recipient',locale)
+    :accountMessage('nfUnknownSender','Unknown sender',locale);
+  return person;
+}
 
 export function mailboxLabel(name:string){
   switch(name){

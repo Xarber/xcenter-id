@@ -585,7 +585,7 @@ export default function NativeSections({ section,onConnectionLost,token,account,
   const storeReady=section==='mail'&&!!account.id&&!!account.canSendMail&&hasNativeOfflineStore();
   const draftStore=useMemo(()=>storeReady?nativeUploadStore(account.id!,token):undefined,[storeReady,account.id,token]);
   const [draftRevision,refreshDrafts]=useState(0);
-  const localDrafts=useLocalMailDrafts({owner:account.id,store:draftStore,offline,request:api,refresh:()=>refreshDrafts(x=>x+1)});
+  const localDrafts=useLocalMailDrafts({owner:account.id,store:draftStore,offline,focused:active,request:api,refresh:()=>refreshDrafts(x=>x+1)});
   function mailPath(offset=mailOffset){
     return 'inbox?'+new URLSearchParams({folder:mailFolder,filter:mailFilter,sort:mailSort,q:mailQuery,offset:String(offset)});
   }
@@ -1698,7 +1698,7 @@ export default function NativeSections({ section,onConnectionLost,token,account,
           filter={()=>chooseMailOption(accountMessage('nfFilterMail','Filter mail'),filters,value=>{setMailFilter(value);setMailOffset(0);})}
           filtered={mailFilter==='all'?undefined:{label:filters.find(item=>item.value===mailFilter)?.label??accountMessage('nfFilter','Filter'),clear:()=>{setMailFilter('all');setMailOffset(0);}}}
           sorted={mailSort==='newest'?undefined:{label:sorts.find(item=>item.value===mailSort)?.label??accountMessage('nfSort','Sort'),clear:()=>{setMailSort('newest');setMailOffset(0);}}}/>
-        {offline&&paragraph(accountMessage('offlineMailbox','Offline · Showing saved messages and searching their previews.'))}
+        {offline&&<Text accessibilityRole="alert" style={{color:colors.muted}}>{accountMessage('offlineMailbox','Offline · Showing saved messages and searching their previews.')}</Text>}
         <LocalMailDrafts drafts={localDrafts} colors={colors} busy={busy}
           edit={item=>startCompose(item,item.id,item.attachment,item.formatted,item.from,item.operation)}
           remove={id=>confirm(accountMessage('draftDiscard','Discard local draft'),

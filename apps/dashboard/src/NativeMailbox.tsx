@@ -2,8 +2,7 @@
 import {Pressable,StyleSheet,Text,TextInput,View} from 'react-native';
 import {Ionicons} from '@expo/vector-icons';
 import {accountMessage} from './account-locale';
-import {mailPerson} from './mail-reader';
-import type {MailSummary} from './mail-message';
+import {mailListPerson,type MailSummary} from './mail-message';
 import {NativeMailPortrait,SenderLine} from './NativeMailReader';
 import type {DashboardTheme} from './native-surfaces';
 
@@ -64,8 +63,7 @@ function shortDate(received:number){
 export function NativeMailRow({item,colors,selecting,checked,disabled,onPress,onSelect}:{
   item:MailSummary;colors:DashboardTheme;selecting:boolean;checked:boolean;disabled:boolean;onPress:Trigger;onSelect?:Trigger;
 }){
-  const outgoing=item.folder==='Sent'||item.folder==='Drafts';
-  const person=mailPerson(outgoing?{from:item.to}:item);
+  const person=mailListPerson(item);
   const unread=!item.flags.includes('\\Seen');
   return <Pressable accessibilityRole={selecting?'checkbox':'button'} accessibilityState={selecting?{checked}:undefined}
     disabled={disabled} onPress={onPress} onLongPress={selecting?undefined:onSelect}
