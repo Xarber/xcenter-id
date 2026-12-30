@@ -31,7 +31,42 @@ test('a server-confirmed missing message expires the local copy, but outages ret
   assert.deepEqual(deletedMessageViews('me','GET',undefined,404),[]);
 });
 
-import {messageCacheQueue} from './offline-dashboard-data.ts';
+import {mailboxCache,messageCacheQueue} from './offline-dashboard-data.ts';
+test('marking a message read during a slow inbox write keeps the opened body and drops stale lists',async()=>{
+  const mail=mailboxCache(),order=[];
+  let release;
+  const busy=new Promise(resolve=>{release=resolve;});
+  const view=mail.beginRead('inbox/00000000-0000-4000-8000-000000000001/view');
+  const listing=mail.beginRead('inbox?folder=INBOX');
+  const initial=listing(async()=>{await busy;order.push('inbox');});
+  await Promise.resolve();
+  const body=view(async()=>{order.push('body');});
+  const patch=mail.change(async()=>{order.push('read');});
+  release();
+  await Promise.all([initial,body,patch]);
+  await listing(async()=>{order.push('stale');});
+  assert.ok(order.includes('body'));
+  assert.deepEqual(order.filter(event=>event!=='body'),['inbox','read']);
+  assert.equal(mail.beginRead('profile'),undefined);
+});
+
+test('a permanently removed message cannot return from a late inbox or body response',async()=>{
+  const mail=mailboxCache(),events=[];
+  const path='inbox/00000000-0000-4000-8000-000000000001/view';
+  const view=mail.beginRead(path),list=mail.beginRead('inbox?folder=INBOX');
+  let release;
+  const busy=new Promise(resolve=>{release=resolve;});
+  const writing=view(async()=>{await busy;events.push('body');});
+  await Promise.resolve();
+  const gone=mail.remove(async()=>{events.push('removed body');},async()=>{events.push('removed row');});
+  release();
+  await Promise.all([writing,gone]);
+  await Promise.all([view(async()=>events.push('late body')),list(async()=>events.push('late row'))]);
+  assert.deepEqual(events.filter(event=>event!=='removed row'),['body','removed body']);
+  assert.ok(events.includes('removed row'));
+  await mail.beginRead(path)(async()=>events.push('fresh'));
+  assert.equal(events.at(-1),'fresh');
+});
 test('mail removal waits for in-flight writes and prevents a late response restoring a deleted message',async()=>{
   const cache=messageCacheQueue(),events=[];
   const old=cache.revision();

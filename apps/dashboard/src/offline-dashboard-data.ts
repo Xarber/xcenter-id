@@ -144,3 +144,22 @@ export function messageCacheQueue(){
     },
   };
 }
+
+// Message flags and folder membership affect the mailbox listing. The message
+// body is immutable, but permanent deletion must retire both copies.
+export function mailboxCache(){
+  const index=messageCacheQueue();
+  const bodies=messageCacheQueue();
+  return {
+    beginRead(path:string){
+      const target=path.startsWith('inbox?')?index:
+        path.startsWith('inbox/')&&path.endsWith('/view')?bodies:undefined;
+      if(!target)return;
+      const revision=target.revision();
+      return (write:()=>Promise<unknown>)=>target.save(revision,write);
+    },
+    change:index.remove,
+    remove:(dropBodies:()=>Promise<unknown>,dropRows:()=>Promise<unknown>)=>
+      Promise.all([bodies.remove(dropBodies),index.remove(dropRows)]),
+  };
+}

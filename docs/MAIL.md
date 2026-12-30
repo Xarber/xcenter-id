@@ -184,4 +184,6 @@ The existing authenticated GET at `/account/inbox/{id}/view` returns the text bo
 
 `apps/dashboard/src/mail-reader.ts` validates link destinations again, adapts older entries and selects fallbacks. `MailReader.web.tsx` serves browsers and desktop. `NativeMailReader.tsx` and `NativeMailbox.tsx` use native text, images and controls. Existing stored messages get the new presentation when fetched. An offline entry cached before the update remains readable as text until refreshed. The app-facing permissions and mail protocols are unchanged.
 
+Opening unread mail can mark it read before the local copy finishes saving. The clients serialize mailbox rows and message bodies separately. Changing a flag or moving a message invalidates pending writes to the list while letting the opened body finish saving. A permanent deletion or a confirmed missing message invalidates both queues and clears the saved copies.
+
 [Regression checks and platform evidence](reports/mail-reader-2026-12-30.md)
