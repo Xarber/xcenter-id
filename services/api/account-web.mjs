@@ -85,6 +85,7 @@ let protectedVault;
 const approvals=createAppApprovals();
 const sourceAddress=requestAddress(process.env.AUTHNJS_TRUSTED_PROXY);
 const accounts = createAccounts({
+  approvals,
   directoryKey:emailDirectoryKey(mailConfig),
   sourceAddress,
   resolveMailRecipient:address=>mail?.resolveRecipient(address),

@@ -16,6 +16,7 @@ import {adminProfileSearch} from './admin-profile-search.mjs';
 import {minuteBudget,requestAddress} from './request-budget.mjs';
 import {deviceCodePattern,deviceCookie,openNativeDeviceHandoff} from './native-device.mjs';
 import { openNativeSession } from './native-session.mjs';
+import { createNativeQr } from './native-qr.mjs';
 import {signInPreferences} from './sign-in-groups.mjs';
 import {accountMetadata,profileEnvelope,readProfileEnvelope} from './account-metadata.mjs';
 import {createFriendDirectory} from './friend-directory.mjs';
@@ -76,7 +77,7 @@ async function body(req, limit=65536) {
   throw new AccountError(400, 'Invalid request.');
 }
 
-export function createAccounts({ database, origin, sendVerification, profileKey, directoryKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[],sourceAddress=requestAddress() }) {
+export function createAccounts({ database, origin, sendVerification, profileKey, directoryKey, outboundMail, canReceiveMail = false, externalMail = false, inboundVerification=false,appBrand=()=>null,purgeAccount=()=>{}, extraStorage=()=>0, mailboxNameTaken=()=>false, resolveDeviceCode=()=>null,resolveMailRecipient=()=>null,folderCredentialUsed=()=>false,folderCredentialIds=()=>[],sourceAddress=requestAddress(),approvals }) {
   const metadata=accountMetadata(profileKey);
   const url = new URL(origin);
   const cleanupReceipts=new Map();
@@ -411,7 +412,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       .run(owner,kind,...metadata.activity(owner,kind,created,subject,detail),created);
   }
 
-  function login(req,res, owner, nativeSource,allowLocked=false,emailAuthenticated=false) {
+  function login(req,res, owner, nativeSource,allowLocked=false,needsPasskey=false) {
     requireCondition(available(owner)||allowLocked&&restriction.get(owner)?.status==='locked',401,'Sign-in is unavailable.');
     const previous=nativeSource?[]:checkBrowserCapacity(req,owner);
     const value = token();
@@ -421,7 +422,9 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     const expires=nativeSource ? (nativeSource.expiresOverride ?? created+nativeSessionAge) : created+sessionAge;
     insertSession.run(hash,owner,created,expires);
     if(nativeSource) native.bind(hash);
-    if(emailAuthenticated||nativeSource?.hash&&q('SELECT 1 FROM email_signin_sessions WHERE hash=?').get(nativeSource.hash))q('INSERT INTO email_signin_sessions VALUES(?)').run(hash);
+    // The existing marker identifies sessions without a fresh passkey assertion.
+    // Both email and device approval grant sign-in, never elevated operations.
+    if(needsPasskey||nativeSource?.hash&&q('SELECT 1 FROM email_signin_sessions WHERE hash=?').get(nativeSource.hash))q('INSERT INTO email_signin_sessions VALUES(?)').run(hash);
     const nativePlatform = req.headers['x-authnjs-device-platform'];
     const label = nativeSource ? (nativePlatform==='ios'?'X-Center ID on iPhone or iPad'
       :nativePlatform==='android'?'X-Center ID on Android':'X-Center ID app') : deviceLabel(req);
@@ -489,7 +492,21 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
       !!q('SELECT 1 FROM session_confirmations WHERE hash=? AND expires>?').get(active.hash,now()));
   }
 
+  const nativeQr=approvals&&createNativeQr({
+    approvals,origin,now,requireCondition,sourceAddress,
+    issue(req,res,{owner,source}){
+      const active=lookupSession.get(source,now());
+      if(!active||active.owner!==owner||!available(owner))return null;
+      return login(req,res,owner,active,false,true);
+    }
+  });
+
   async function route(req, res, pathname) {
+    if(pathname==='/account/native/qr'){
+      requireCondition(req.method==='POST',405,'Method unavailable.');
+      requireCondition(nativeQr&&nativeRequest(req)&&!req.headers.authorization,403,'Use the X-Center ID app.');
+      return nativeQr(req,res,await body(req,512));
+    }
     const active = session(req);
     if(pathname==='/account/passkey/cleanup'){
       requireCondition(req.method==='POST'&&req.headers.origin===origin&&req.headers['x-authnjs-request']==='account-consent',403,'Invalid cleanup request.');
@@ -1318,7 +1335,7 @@ export function createAccounts({ database, origin, sendVerification, profileKey,
     recentlyConfirmed:req=>confirmed(session(req)),
     finishApprovedSignIn(req,res,{owner,source}){
       if(!available(owner)||lookupSession.get(source,now())?.owner!==owner)return false;
-      try{return !!login(req,res,owner);}
+      try{return !!login(req,res,owner,undefined,false,true);}
       catch(error){if(error instanceof AccountError)return false;throw error;}
     },
     deviceBrowserSession(req,target){

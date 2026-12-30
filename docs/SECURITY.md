@@ -22,6 +22,18 @@ The legacy code and pages are retained in Git history. Treat private historical 
 
 ## Native and app-link trust boundaries
 
+### Device approval for the first-party mobile dashboard
+
+The mobile app can show a QR code without opening a browser. The app creates a fresh 32-byte verifier in memory and sends its SHA-256 challenge to `POST /account/native/qr`. The start response contains a three-minute approval image, six-digit lookup code and private request handle. The image contains only the provider approval URL. Never log the body or persist a verifier, handle, image, code or poll response. The relative device review URL is resolved inside the issuer.
+
+An authenticated second device must explicitly approve the request. Scanning the image, entering the code or viewing the review has no sign-in effect. A poll needs both the request handle and the verifier. On completion the server removes the pending request, checks the approving account and session again, then issues an independent session for the initiating app. Device approval alone does not count as a recent passkey for sensitive operations. The older browser handoff follows the same rule.
+
+The endpoint rejects requests with browser cookies, an Origin or a bearer token. A native header alone conveys no authority. The requester still needs proof of initiation and a separate account decision. Rate and size limits apply. Leaving the screen cancels a pending request when possible. A server restart, timed-out challenge or broken connection during redemption requires starting again. Reviewers should decline codes they did not request. QR sharing does not prevent deliberate social engineering, and storage of a session after approval still depends on the device's protected storage.
+
+This account sign-in is separate from delegated app authorization. Third-party apps must use the registered client flows. Interactive passkey sign-in and enrollment continue through the system authentication session and the issuer's WebAuthn origin.
+
+### Credential handling
+
 React may include sibling keys in developer diagnostics. An isolated iOS 18.6 development run showed a synthetic credential in a duplicate-key warning after sign-in. The native app now gives sharing and tab trees distinct names with an in-memory counter. It advances on credential changes, including logout, so repeated account refreshes preserve navigation while switches discard the old tree. Nested views inherit this boundary. Never derive UI keys from credentials. Treat any collected affected development logs as sensitive and revoke a session if its key was exposed. No production log exposure was established.
 
 Browser account cookies and device bearer sessions use separate credential handling. The app receives a browser handoff only after approval on X-Center ID. An intercepted handoff code cannot be exchanged without the app verifier, and the exchange requires the same state. The code expires after one minute. Native sessions retain the original browser session expiration and can be revoked in Devices. The app stores its session in device-only SecureStore. Email codes are generated with system randomness, stored as keyed digests, rate-limited, expire after five minutes and can only be used once in the originating channel. Temporary account sign-in code and native handoff requests never grant a third-party app account-management privileges. Username lookup intentionally reports whether the requested identifier exists.
