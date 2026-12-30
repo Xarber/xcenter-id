@@ -1,4 +1,5 @@
 import {MailPortrait} from './MailReader.web';
+import {visibleMailboxRows,type PendingDraft} from './pending-mail';
 import {accountLocale,accountMessage,formatAccountMessage} from './account-locale';
 import Skeleton from './Skeleton.web';
 import MailActions from './MailActions.web';
@@ -12,7 +13,8 @@ const builtIn={INBOX:Inbox,Archive,Sent:Send,Drafts:FileText,Junk:ShieldAlert,Tr
 export {folderLabel};
 
 
-export function MailboxList({offline=false,folder,data,loading,busy,offset,onFolder,onQuery,onOffset,onRefresh,onOpen,onChange,onDelete,onFolderEdit,failure}:{
+export function MailboxList({offline=false,folder,data,drafts,loading,busy,offset,onFolder,onQuery,onOffset,onRefresh,onOpen,onChange,onDelete,onFolderEdit,failure}:{
+  drafts:readonly PendingDraft[];
   offline?:boolean;folder:string;data:MailboxResult|null;loading:boolean;busy:boolean;offset:number;failure:string;
   onFolder:(name:string)=>void;onQuery:(query:Record<string,string>)=>void;onOffset:(offset:number)=>void;onRefresh:()=>void;
   onOpen:(item:MailSummary)=>void;onChange:(ids:string[],change:MailChange)=>Promise<boolean>;onDelete:(ids:string[])=>Promise<boolean>;
@@ -25,7 +27,9 @@ export function MailboxList({offline=false,folder,data,loading,busy,offset,onFol
   const [folderForm,setFolderForm]=useState<'create'|'rename'|null>(null);
   const [folderName,setFolderName]=useState('');
   const folders=data?.folders??Object.keys(builtIn).filter(name=>name!=='*').map(name=>({name,total:0,unread:0}));
-  const messages=data?.messages??[];
+  const page=data?.messages??[];
+  const messages=visibleMailboxRows(page,drafts);
+  const empty=!page.length&&!(folder==='Drafts'&&drafts.length);
   const selection=mailSelection(messages,selected,folder);
   const language=accountLocale();
   const date=useMemo(()=>new Intl.DateTimeFormat(language,{month:'short',day:'numeric'}),[language]);
@@ -84,7 +88,7 @@ export function MailboxList({offline=false,folder,data,loading,busy,offset,onFol
         {!!selection.ids.length&&<MailActions selection={selection} folders={folders} folder={folder} disabled={disabled}
           perform={action=>action==='delete'?void onDelete(selection.ids).then(ok=>{if(ok)setSelected([]);}):void change(action)}/>}
       </div>}
-      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label={accountMessage('uiLoadingMail',"Loading mail")}/>:!messages.length?<p className="xc-empty">{query||filter!=='all'?accountMessage('uiNoMessagesMatchTheseFilters',"No messages match these filters."):formatAccountMessage('uiMailboxEmptyName',{name:folderLabel(folder)})+'.'}</p>:null}
+      {failure?<p role="alert">{failure}</p>:loading&&!data?<Skeleton kind="mail" count={6} card={false} label={accountMessage('uiLoadingMail',"Loading mail")}/>:empty?<p className="xc-empty">{query||filter!=='all'?accountMessage('uiNoMessagesMatchTheseFilters',"No messages match these filters."):formatAccountMessage('uiMailboxEmptyName',{name:folderLabel(folder)})+'.'}</p>:null}
       <ul className="xc-mail-list" aria-busy={loading}>
         {messages.map(item=>{
           const person=mailListPerson(item);
@@ -104,7 +108,7 @@ export function MailboxList({offline=false,folder,data,loading,busy,offset,onFol
       </ul>
       {data&&(offset>0||data.nextOffset!==null)&&<footer className="xc-mail-pagination">
         <button className="xc-button xc-secondary" disabled={!offset||disabled} onClick={()=>{setSelected([]);onOffset(offset-50);}}>{accountMessage('lvPrevious',"Previous")}</button>
-        <span>{Math.min(offset+1,data.total)}–{Math.min(offset+messages.length,data.total)} of {data.total}</span>
+        <span>{Math.min(offset+1,data.total)}–{Math.min(offset+page.length,data.total)} of {data.total}</span>
         <button className="xc-button xc-secondary" disabled={data.nextOffset===null||disabled} onClick={()=>{setSelected([]);onOffset(data.nextOffset??offset);}}>{accountMessage('lvNext',"Next")}</button>
       </footer>}
     </div>

@@ -332,6 +332,17 @@ async function exercise(windowless,version){
     (await button('Drafts')).click();
     (await wait('draft in saved mailbox',()=>get('.xc-mail-row .xc-mail-open'))).click();
     await wait('saved draft body available offline',()=>get('.xc-mail-body')?.textContent==='Unsent text');
+    (await button('Edit draft')).click();
+    const body=await wait('reopened draft text',()=>get('.xc-compose-dialog[open] textarea'));
+    if(body.value!=='Unsent text')throw Error('Missing saved draft body');
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(body),'value').set.call(body,'Offline edit');
+    body.dispatchEvent(new Event('input',{bubbles:true}));
+    await delay(80);
+    (await button('Save draft')).click();
+    await wait('saved offline edit',()=>has('Drafts on this device')&&!get('.xc-compose-dialog[open]'));
+    await wait('draft list refreshed',()=>get('.xc-mail-list')?.getAttribute('aria-busy')==='false');
+    if(get('.xc-mail-row')||get('.xc-mail-list')?.parentElement?.querySelector('.xc-empty')||drafts.length!==1)
+      throw Error('Edited draft still offered its stale copy, empty state or unintended replay');
     if(blocked||errors.length)throw Error('Offline reminder errors '+blocked+' '+errors.join(' '));
     return;
   }

@@ -272,7 +272,7 @@ export default function MailPage({ account }:{account:Account}) {
           try{await localDrafts.remove(id);}catch{setStatus(accountMessage('draftLocalError','Could not save this draft on this device.'));}
           finally{setBusy(false);}
         })();}}/>
-      <MailboxList offline={offline} folder={folder} data={data} loading={loading} busy={busy} failure={failure} offset={offset}
+      <MailboxList offline={offline} folder={folder} data={data} drafts={localDrafts.rows} loading={loading} busy={busy} failure={failure} offset={offset}
         onFolder={chooseFolder} onQuery={values=>{setQuery(values);setOffset(0);}} onOffset={setOffset} onRefresh={refreshMail}
         onOpen={item=>{
           if(!visible.current)return;

@@ -5,6 +5,7 @@ import {visibleFiles,viewerQueue} from './photo-queue';
 import {scheduleOfflineExpiry} from './offline-file-index';
 import {localPreviewFile,hasNativeOfflineStore,nativeUploadStore,type DeviceOfflineTrack} from './native-offline-music';
 import {LocalMailDrafts,useLocalMailDrafts} from './LocalMailDrafts';
+import {visibleMailboxRows} from './pending-mail';
 import DownloadMark from './DownloadMark';
 import SavedThumbnail from './SavedThumbnail';
 import {renderedMime} from './saved-preview';
@@ -192,7 +193,7 @@ export default function NativeSections({ section,onConnectionLost,token,account,
   const [published,setPublished]=useState<App[]>([]);
   const [source,setSource]=useState('');
   const [destination,setDestination]=useState('');
-  const [messages,setMessages]=useState<MailSummary[]>([]);
+  const [mailRows,setMessages]=useState<MailSummary[]>([]);
   const [mailFolders,setMailFolders]=useState<MailFolder[]>([]);
   const [mailFolder,setMailFolder]=useState('INBOX');
   const [mailFilter,setMailFilter]=useState('all');
@@ -1584,6 +1585,8 @@ export default function NativeSections({ section,onConnectionLost,token,account,
       const filters=[{label:accountMessage('nfAllMessages','All messages'),value:'all'},{label:accountMessage('nfUnread','Unread'),value:'unread'},{label:accountMessage('nfRead','Read'),value:'read'},{label:accountMessage('nfFlagged','Flagged'),value:'flagged'},{label:accountMessage('nfAttachments','Attachments'),value:'attachments'}];
       const sorts=[{label:accountMessage('nfNewest','Newest first'),value:'newest'},{label:accountMessage('nfOldest','Oldest first'),value:'oldest'},{label:accountMessage('subject','Subject'),value:'subject'},{label:accountMessage('nfSender','Sender'),value:'sender'},{label:accountMessage('lvSize','Size'),value:'size'}];
       const custom=!['INBOX','Archive','Sent','Drafts','Junk','Trash','*'].includes(mailFolder);
+      const messages=visibleMailboxRows(mailRows,localDrafts.rows);
+      const empty=!mailRows.length&&!(mailFolder==='Drafts'&&localDrafts.rows.length);
       const mailBatch=mailSelection(messages,selectedMail,mailFolder);
       const permanentlyDelete=(ids:string[])=>run(async()=>{
         const {deleted}=await api('inbox',{ids,folder:'Trash'},'DELETE');
@@ -1711,7 +1714,7 @@ export default function NativeSections({ section,onConnectionLost,token,account,
           }),busy||!mailFolderName.trim())}
           {button(accountMessage('cancel','Cancel'),()=>setMailFolderEdit(null))}
         </View></>}
-        {mailLoading?paragraph(accountMessage('nfLoadingMail','Loading mail…')):!messages.length?paragraph(accountMessage('nfNoMessages','No messages in this view.')):null}
+        {mailLoading?paragraph(accountMessage('nfLoadingMail','Loading mail…')):empty?paragraph(accountMessage('nfNoMessages','No messages in this view.')):null}
         {!offline&&selectingMail&&<View style={[styles.actions,{justifyContent:'space-between'}]}>
           <NativeActionButton colors={colors} icon={mailBatch.all?'square-outline':'checkbox-outline'} disabled={busy||mailLoading}
             label={mailBatch.all?accountMessage('fiDeselectAll','Deselect All'):accountMessage('nfSelectAll','Select all')}
@@ -1733,7 +1736,7 @@ export default function NativeSections({ section,onConnectionLost,token,account,
         })}</View>
         {(mailOffset>0||mailNext!==null)&&<View style={styles.actions}>
           {button(accountMessage('lvPrevious','Previous'),()=>setMailOffset(Math.max(0,mailOffset-50)),busy||mailLoading||!mailOffset)}
-          {paragraph(accountMessage('nfRange','{start}–{end} of {total}').replace('{start}',String(mailOffset+1)).replace('{end}',String(Math.min(mailOffset+messages.length,mailTotal))).replace('{total}',String(mailTotal)))}
+          {paragraph(accountMessage('nfRange','{start}–{end} of {total}').replace('{start}',String(mailOffset+1)).replace('{end}',String(Math.min(mailOffset+mailRows.length,mailTotal))).replace('{total}',String(mailTotal)))}
           {button(accountMessage('lvNext','Next'),()=>setMailOffset(mailNext??mailOffset),busy||mailLoading||mailNext===null)}
         </View>}</>:<>
           {paragraph(account.mailbox??accountMessage('nfNoMailbox','No mailbox has been reserved.'))}
