@@ -29,7 +29,7 @@
     "sharp": "^0.35.5",
     "smtp-server": "^3.21.6",
     "toqr": "0.1.1",
-    "ws": "8.23.0"
+    "ws": "8.23.4"
   },
   "overrides": {
     "htmlparser2": {

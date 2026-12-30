@@ -37,3 +37,9 @@ On 30 December, a disposable fixture used the mail generator, keyed store and lo
 3. A final reopen with 1.19.0 could still read all five originals. Across all three passes, each original message matched its initial bytes and SHA-256, a different account received 404 for every identifier, and the keyed store had no visible SQLite header or test subject. The temporary directory and keys were discarded.
 
 There is no need to resend or rewrite existing messages. A previously saved text-only copy can use the card once reopened online against the matching API. This fixture covers local forward and backward reading, not the production cutover. The release plan requires the matching web and API deployment. The only API package and lock changes declare the already installed htmlparser2 10.1.0 directly. The resolved package graph was unchanged.
+
+## Dependency review before delivery
+
+GitHub reported alerts 86–88 after the first merge, despite the passing npm checks. [WebSocket advisory](https://github.com/advisories/GHSA-rx28-c24h-x234) affected the peer service and dashboard tooling. [YAML advisory](https://github.com/advisories/GHSA-2xrw-5p2q-h55j) affected the desktop packaging toolchain. The build was cancelled before distribution. Commit `46f2a92` pins the API to ws 8.23.4, updates the dashboard lock to ws 7.5.16 and desktop to js-yaml 4.3.3. No other dependency changed in that patch. Unlike the earlier card-only test above, this candidate requires the updated API WebSocket package at deployment.
+
+Three clean SSD installs and npm audits passed. The dashboard passed type checking and 321 tests. Desktop passed 445. The API passed 426 with the optional HEVC test skipped on this host. Retain the previous dependency directory for rollback. Recheck GitHub alerts and running API package versions after the replacement merge and deployment.
